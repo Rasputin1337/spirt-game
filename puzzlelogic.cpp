@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <random>
 #include <numeric>
+#include <bitset>
 
 namespace {
 Level makeLevel(const QString &name, const QString &group, const QString &description,
@@ -30,31 +31,6 @@ Level makeLevel(const QString &name, const QString &group, const QString &descri
     return result;
 }
 
-quint32 stateMask(const PuzzleLogic &logic)
-{
-    quint32 mask = 0;
-    for (int i = 0; i < logic.level().tiles.size(); ++i)
-        if (logic.level().tiles[i].closed) mask |= quint32(1) << i;
-    return mask;
-}
-
-bool canFinish(PuzzleLogic &logic, QSet<quint32> &visited, QVector<int> &path)
-{
-    if (logic.solved()) return true;
-    const quint32 mask = stateMask(logic);
-    if (visited.contains(mask)) return false;
-    visited.insert(mask);
-    for (int i = 0; i < logic.level().tiles.size(); ++i) {
-        if (!logic.reason(i).isEmpty()) continue;
-        logic.activate(i);
-        path.append(i);
-        const bool found = canFinish(logic, visited, path);
-        logic.undo();
-        if (found) return true;
-        path.removeLast();
-    }
-    return false;
-}
 }
 
 namespace {
@@ -150,14 +126,16 @@ bool PuzzleLogic::start(int levelIndex, quint32 seed)
                 if (count < 1 || count > 3 || count == adjacent.size()) { valid = false; break; }
                 generated.tiles[index].value = count;
             }
-            candidate.activate(index);
+            candidate.m_level.tiles[index].closed = true;
             order.append(index);
         }
         if (!valid) continue;
         candidate.m_level = generated;
         candidate.m_history.clear();
-        for (int index : order)
-            if (!candidate.activate(index)) { valid = false; break; }
+        for (int index : order) {
+            if (!candidate.reason(index).isEmpty()) { valid = false; break; }
+            candidate.m_level.tiles[index].closed = true;
+        }
         if (!valid || !candidate.solved()) continue;
         bool same = m_levelIndex == levelIndex && m_initial.tiles.size() == generated.tiles.size();
         for (int i = 0; same && i < generated.tiles.size(); ++i)
@@ -170,6 +148,7 @@ bool PuzzleLogic::start(int levelIndex, quint32 seed)
         m_lastTask[levelIndex] = taskIndex;
         m_initial = generated;
         restart();
+        prepareSolver();
         return true;
     }
     return false; // Keep the existing game intact if generation fails.
@@ -224,7 +203,7 @@ QString PuzzleLogic::reason(int index) const
         int open = 0;
         for (int neighbor : neighbors(index)) open += !m_level.tiles[neighbor].closed;
         if (open != tile.value)
-            return QString("Нужно ровно %1 открытых соседей; сейчас %2").arg(tile.value).arg(open);
+            return QString("Розовая плитка: рядом нужно %1, сейчас %2. Диагонали тоже считаются.").arg(tile.value).arg(open);
     }
     if (tile.rule == Rule::Star && cleared() != m_level.tiles.size() - 1)
         return "Звезда закрывается последней";
@@ -233,7 +212,7 @@ QString PuzzleLogic::reason(int index) const
 
 bool PuzzleLogic::activate(int index)
 {
-    if (!reason(index).isEmpty()) return false;
+    if (!moveError(index).isEmpty()) return false;
     m_level.tiles[index].closed = true;
     m_history.append(index);
     return true;
@@ -269,11 +248,91 @@ QString PuzzleLogic::hint() const
 
 QVector<int> PuzzleLogic::solution() const
 {
-    PuzzleLogic copy = *this;
     QVector<int> path;
-    QSet<quint32> visited;
-    if (!canFinish(copy, visited, path)) return {};
+    quint32 mask = closedMask();
+    if (m_level.tiles.isEmpty() || !canSolve(mask)) return {};
+    while (mask != m_fullMask) {
+        const int index = m_solutionCache.value(mask, -1);
+        if (index < 0) return {};
+        path.append(index);
+        mask |= quint32(1) << index;
+    }
     return path;
+}
+
+int PuzzleLogic::openNeighbors(int index) const
+{
+    if (index < 0 || index >= m_level.tiles.size()) return 0;
+    int count = 0;
+    for (int neighbor : neighbors(index)) count += !m_level.tiles[neighbor].closed;
+    return count;
+}
+
+void PuzzleLogic::prepareSolver()
+{
+    m_solutionCache.clear();
+    const int size = m_level.tiles.size();
+    m_fullMask = (quint32(1) << size) - 1;
+    m_firstMask = m_keyMask = 0;
+    m_neighborMasks.fill(0, size);
+    m_beforeMasks.fill(0, size);
+    for (int i = 0; i < size; ++i) {
+        for (int neighbor : neighbors(i)) m_neighborMasks[i] |= quint32(1) << neighbor;
+        if (m_level.tiles[i].rule == Rule::MeFirst) m_firstMask |= quint32(1) << i;
+        if (m_level.tiles[i].rule == Rule::Key) m_keyMask |= quint32(1) << i;
+        for (int j = 0; j < size; ++j)
+            if (m_level.tiles[j].rule == Rule::Number && m_level.tiles[j].value < m_level.tiles[i].value)
+                m_beforeMasks[i] |= quint32(1) << j;
+    }
+}
+
+quint32 PuzzleLogic::closedMask() const
+{
+    quint32 mask = 0;
+    for (int i = 0; i < m_level.tiles.size(); ++i)
+        if (m_level.tiles[i].closed) mask |= quint32(1) << i;
+    return mask;
+}
+
+bool PuzzleLogic::localAllowed(int index, quint32 mask) const
+{
+    if (mask & (quint32(1) << index)) return false;
+    const quint32 open = m_fullMask & ~mask;
+    const quint32 adjacent = m_neighborMasks[index] & open;
+    if (adjacent & m_firstMask) return false;
+    const Tile &tile = m_level.tiles[index];
+    switch (tile.rule) {
+    case Rule::NeighborsFirst: return adjacent == 0;
+    case Rule::Number: return (m_beforeMasks[index] & open) == 0;
+    case Rule::Lock: return (m_keyMask & open) == 0;
+    case Rule::Exact: return int(std::bitset<32>(adjacent).count()) == tile.value;
+    case Rule::Star: return (open & (open - 1)) == 0;
+    default: return true;
+    }
+}
+
+bool PuzzleLogic::canSolve(quint32 mask) const
+{
+    if (mask == m_fullMask) return true;
+    const auto cached = m_solutionCache.constFind(mask);
+    if (cached != m_solutionCache.constEnd()) return cached.value() >= 0;
+    for (int i = 0; i < m_level.tiles.size(); ++i) {
+        if (localAllowed(i, mask) && canSolve(mask | (quint32(1) << i))) {
+            m_solutionCache.insert(mask, i);
+            return true;
+        }
+    }
+    m_solutionCache.insert(mask, -1);
+    return false;
+}
+
+QString PuzzleLogic::moveError(int index) const
+{
+    const QString error = reason(index);
+    if (!error.isEmpty()) return error;
+    if (!canSolve(closedMask() | (quint32(1) << index)))
+        return "Этот ход приведёт к тупику. Сначала закрой другую плитку — поле не изменено.";
+    return {};
 }
 
 QString PuzzleLogic::label(const Tile &tile)
@@ -298,7 +357,7 @@ QString PuzzleLogic::ruleName(const Tile &tile)
     case Rule::Number: return QString("Порядок %1").arg(tile.value);
     case Rule::Key: return "Ключ";
     case Rule::Lock: return "Замок";
-    case Rule::Exact: return QString("Ровно %1 соседа").arg(tile.value);
+    case Rule::Exact: return QString("Нужно открытых соседей: %1").arg(tile.value);
     case Rule::Star: return "Последняя звезда";
     default: return "Обычная плитка";
     }

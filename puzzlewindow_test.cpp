@@ -5,13 +5,22 @@
 #include <QLabel>
 #include <QRegularExpression>
 #include <QLineEdit>
+#include <QTimer>
+#include <QEventLoop>
+#include <QTemporaryDir>
 
-int main(int argc, char **argv)
+static int runChecks(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    PuzzleWindow window;
+    QTemporaryDir storage;
+    if (!storage.isValid()) return 20;
+    PuzzleWindow window(nullptr, storage.path() + "/progress.json");
+    if (app.arguments().contains("--compact")) window.resize(820, 700);
     window.show();
     QApplication::processEvents();
+    auto *timer = window.findChild<QTimer *>("roundTimer");
+    auto *timeLabel = window.findChild<QLabel *>("elapsedTime");
+    if (!timer || !timeLabel || timer->isActive()) return 21;
     const auto args = app.arguments();
     const int menuPreview = args.indexOf("--menu-preview");
     if (menuPreview >= 0 && menuPreview + 1 < args.size())
@@ -33,6 +42,7 @@ int main(int argc, char **argv)
         auto *cell = window.findChild<QPushButton *>(QString("tile_%1").arg(i));
         if (!cell) return 1;
         cells.append(cell);
+        if (!window.rect().contains(QRect(cell->mapTo(&window, QPoint()), cell->size()))) return 29;
         original.append(cell->text());
         initial.append(QRect(cell->mapTo(&window, QPoint()), cell->size()));
     }
@@ -41,9 +51,22 @@ int main(int argc, char **argv)
             if (QRect(cells[i]->mapTo(&window, QPoint()), cells[i]->size()) != initial[i]) return false;
         return true;
     };
+    const auto waitForTick = [] {
+        QEventLoop loop;
+        QTimer::singleShot(300, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    for (auto *button : window.findChildren<QPushButton *>())
+        if (button->text() == "Подсказка") button->click();
+    QEvent enter(QEvent::Enter);
+    QApplication::sendEvent(cells.first(), &enter);
+    waitForTick();
+    if (timer->isActive() || timeLabel->text() != "Время 0:00.0") return 22;
     for (auto *cell : cells)
         if (cell->text().contains("Последняя")) cell->click();
     QApplication::processEvents();
+    waitForTick();
+    if (!timer->isActive() || timeLabel->text() == "Время 0:00.0") return 23;
     if (!unchanged()) return 2;
     int last = -1;
     for (int step = 0; step < 15; ++step) {
@@ -70,6 +93,8 @@ int main(int argc, char **argv)
     QApplication::processEvents();
     for (int i = 0; i < cells.size(); ++i)
         if (cells[i]->text() != original[i] || !cells[i]->isEnabled()) return 6;
+    waitForTick();
+    if (timer->isActive() || timeLabel->text() != "Время 0:00.0") return 24;
     if (!unchanged()) return 7;
     input->setText("level 4");
     QMetaObject::invokeMethod(input, "returnPressed", Qt::DirectConnection);
@@ -88,5 +113,32 @@ int main(int argc, char **argv)
     input->setText("level 1");
     QMetaObject::invokeMethod(input, "returnPressed", Qt::DirectConnection);
     if (!window.findChild<QPushButton *>("tile_8") || window.findChild<QPushButton *>("tile_9")) return 13;
+    // Finish a simple task and verify freeze on victory and resume on undo.
+    const auto hintIndex = [&] {
+        for (auto *button : window.findChildren<QPushButton *>())
+            if (button->text() == "Подсказка") button->click();
+        const auto text = window.findChild<QLabel *>("message")->text();
+        auto match = QRegularExpression("ряд (\\d+), столбец (\\d+)").match(text);
+        return match.hasMatch() ? (match.captured(1).toInt() - 1) * 3 + match.captured(2).toInt() - 1 : -1;
+    };
+    for (int step = 0; step < 9; ++step) {
+        const int index = hintIndex();
+        if (index < 0) return 25;
+        window.findChild<QPushButton *>(QString("tile_%1").arg(index))->click();
+    }
+    if (timer->isActive()) return 26;
+    const QString finishTime = timeLabel->text();
+    waitForTick();
+    if (timeLabel->text() != finishTime) return 27;
+    for (auto *button : window.findChildren<QPushButton *>())
+        if (button->text() == "Отменить") button->click();
+    if (!timer->isActive()) return 28;
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const int result = runChecks(argc, argv);
+    if (result) qWarning("Interface check failed at checkpoint %d", result);
+    return result;
 }

@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QVector>
+#include <QHash>
 
 enum class Rule { Normal, NeighborsFirst, MeFirst, Number, Key, Lock, Exact, Star };
 
@@ -27,6 +28,9 @@ public:
     void restart();
     bool undo();
     QString reason(int index) const;
+    QString moveError(int index) const;
+    int openNeighbors(int index) const;
+    QVector<int> adjacentTiles(int index) const { return neighbors(index); }
     bool activate(int index);
     bool solved() const;
     int cleared() const;
@@ -39,6 +43,16 @@ public:
     static QString ruleName(const Tile &tile);
 private:
     QVector<int> neighbors(int index) const;
+    quint32 closedMask() const;
+    bool localAllowed(int index, quint32 mask) const;
+    bool canSolve(quint32 mask) const;
+    void prepareSolver();
+    QVector<quint32> m_neighborMasks;
+    QVector<quint32> m_beforeMasks;
+    quint32 m_firstMask = 0;
+    quint32 m_keyMask = 0;
+    quint32 m_fullMask = 0;
+    mutable QHash<quint32, int> m_solutionCache;
     Level m_level;
     Level m_initial;
     QVector<QVector<int>> m_remainingTasks = QVector<QVector<int>>(3);
