@@ -67,15 +67,22 @@ int main(int argc, char **argv)
                 || logic.level().tiles[j].value != initial.tiles[j].value;
         if (!changed) return 13;
       }
-      if (variants.size() < 24 || tasks.size() != 4) return 10;
+      if (variants.size() < 24 || tasks.size() != 7) return 10;
       PuzzleLogic sequence;
+      QString previousName;
       for (int cycle = 0; cycle < 3; ++cycle) {
           QSet<QString> names;
-          for (int j = 0; j < 4; ++j) {
-              if (!sequence.start(i, quint32(cycle * 4 + j))) return 16;
+          for (int j = 0; j < 7; ++j) {
+              if (!sequence.start(i, quint32(cycle * 7 + j))) return 16;
+              if (sequence.level().name == previousName) return 18;
+              previousName = sequence.level().name;
               names.insert(sequence.level().name);
+              const auto path = sequence.solution();
+              if (path.size() != sequence.level().tiles.size()) return 19;
+              for (int index : path) if (!sequence.activate(index)) return 20;
+              if (!sequence.solved()) return 21;
           }
-          if (names.size() != 4) return 17; // Each task occurs once per shuffled cycle.
+          if (names.size() != 7) return 17; // Each task occurs once per shuffled cycle.
       }
       out << "OK difficulty " << i + 1 << ": 64 solved variants, " << tasks.size() << " task types in random order" << Qt::endl;
     }

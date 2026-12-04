@@ -1,6 +1,7 @@
 #include "puzzlelogic.h"
 #include <QCoreApplication>
 #include <QTextStream>
+#include <QSet>
 #include <bitset>
 #include <vector>
 
@@ -91,16 +92,19 @@ int main(int argc, char **argv)
     quint64 states = 0, rejected = 0;
     for (int difficulty = 0; difficulty < 3; ++difficulty) {
         PuzzleLogic logic;
-        for (quint32 seed = 0; seed < 4; ++seed) {
+        QSet<QString> tasks;
+        for (quint32 seed = 0; seed < 7; ++seed) {
             if (!logic.start(difficulty, seed)) return 1;
+            tasks.insert(logic.level().name);
             Reference reference(logic.level());
             if (!reference.solvable(0)) return 2;
             std::vector<bool> visited(reference.full + 1);
             if (!explore(logic, reference, visited, states, rejected)) return 3;
         }
+        if (tasks.size() != 7) return 5;
     }
     if (!rejected) return 4;
     QTextStream(stdout) << "Checked " << states << " reachable states; rejected " << rejected
-                        << " locally legal moves into dead ends across 12 task types." << Qt::endl;
+                        << " locally legal moves into dead ends across 21 task types." << Qt::endl;
     return 0;
 }
