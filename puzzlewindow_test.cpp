@@ -18,6 +18,7 @@ static int runChecks(int argc, char **argv)
     if (app.arguments().contains("--compact")) window.resize(820, 700);
     window.show();
     QApplication::processEvents();
+    if (!window.findChildren<QLineEdit *>().isEmpty()) return 30;
     auto *timer = window.findChild<QTimer *>("roundTimer");
     auto *timeLabel = window.findChild<QLabel *>("elapsedTime");
     if (!timer || !timeLabel || timer->isActive()) return 21;
@@ -41,6 +42,7 @@ static int runChecks(int argc, char **argv)
     for (int i = 0; i < 16; ++i) {
         auto *cell = window.findChild<QPushButton *>(QString("tile_%1").arg(i));
         if (!cell) return 1;
+        if (cell->width() <= 120 || cell->height() <= 68) return 31;
         cells.append(cell);
         if (!window.rect().contains(QRect(cell->mapTo(&window, QPoint()), cell->size()))) return 29;
         original.append(cell->text());
@@ -87,17 +89,15 @@ static int runChecks(int argc, char **argv)
         if (button->text() == "Отменить") button->click();
     QApplication::processEvents();
     if (!cells[last]->isEnabled() || !unchanged()) return 4;
-    auto *input = window.findChild<QLineEdit *>();
-    input->setText("restart");
-    QMetaObject::invokeMethod(input, "returnPressed", Qt::DirectConnection);
+    window.findChild<QPushButton *>("restartButton")->click();
     QApplication::processEvents();
     for (int i = 0; i < cells.size(); ++i)
         if (cells[i]->text() != original[i] || !cells[i]->isEnabled()) return 6;
     waitForTick();
     if (timer->isActive() || timeLabel->text() != "Время 0:00.0") return 24;
     if (!unchanged()) return 7;
-    input->setText("level 4");
-    QMetaObject::invokeMethod(input, "returnPressed", Qt::DirectConnection);
+    // Clicking the already selected difficulty must not replace the current task.
+    window.findChild<QPushButton *>("switchDifficulty_2")->click();
     for (int i = 0; i < cells.size(); ++i)
         if (cells[i]->text() != original[i]) return 8;
     // The next task must keep the difficulty and choose another task type.
@@ -110,9 +110,19 @@ static int runChecks(int argc, char **argv)
     for (auto *label : window.findChildren<QLabel *>())
         if (label->objectName() == "heading" && label->isVisible()) nextTitle = label->text();
     if (!nextTitle.startsWith("Сложный ·") || nextTitle == currentTitle) return 12;
-    input->setText("level 1");
-    QMetaObject::invokeMethod(input, "returnPressed", Qt::DirectConnection);
+    window.findChild<QPushButton *>("switchDifficulty_1")->click();
+    QApplication::processEvents();
+    if (!window.findChild<QPushButton *>("switchDifficulty_1")->isChecked()
+        || !window.findChild<QPushButton *>("tile_15")) return 32;
+    window.findChild<QPushButton *>("switchDifficulty_0")->click();
+    QApplication::processEvents();
     if (!window.findChild<QPushButton *>("tile_8") || window.findChild<QPushButton *>("tile_9")) return 13;
+    if (!window.findChild<QPushButton *>("switchDifficulty_0")->isChecked()
+        || window.findChild<QPushButton *>("switchDifficulty_1")->isChecked()
+        || timer->isActive()) return 33;
+    const int simplePreview = args.indexOf("--simple-preview");
+    if (simplePreview >= 0 && simplePreview + 1 < args.size())
+        if (!window.grab().save(args[simplePreview + 1])) return 34;
     // Finish a simple task and verify freeze on victory and resume on undo.
     const auto hintIndex = [&] {
         for (auto *button : window.findChildren<QPushButton *>())
@@ -133,6 +143,15 @@ static int runChecks(int argc, char **argv)
     for (auto *button : window.findChildren<QPushButton *>())
         if (button->text() == "Отменить") button->click();
     if (!timer->isActive()) return 28;
+    auto *cell = window.findChild<QPushButton *>("tile_0");
+    const QSize beforeResize = cell->size();
+    window.resize(window.width() + 120, window.height() + 100);
+    QApplication::processEvents();
+    if (cell->width() < beforeResize.width() || cell->height() <= beforeResize.height()) return 35;
+    for (int i = 0; i < 9; ++i) {
+        auto *tile = window.findChild<QPushButton *>(QString("tile_%1").arg(i));
+        if (!window.rect().contains(QRect(tile->mapTo(&window, QPoint()), tile->size()))) return 36;
+    }
     return 0;
 }
 

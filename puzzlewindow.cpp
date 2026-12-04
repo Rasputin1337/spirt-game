@@ -3,17 +3,17 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QTimer>
 #include <QEvent>
 #include <QSet>
+#include <QResizeEvent>
+#include <algorithm>
 
 namespace {
 QString background(const Tile &tile)
@@ -42,9 +42,9 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
                   " border-radius:12px; padding:9px; font-size:16px; }"
                   "QPushButton:hover { border-color:#eac477; }"
                   "QPushButton:disabled { color:#8590a3; }"
+                  "QPushButton[difficultySwitch=\"true\"]:checked { background:#435777; border-color:#a9c5f2; }"
                   "QLabel#heading { font-size:29px; font-weight:700; }"
                   "QLabel#message { color:#f4d18c; font-size:16px; }"
-                  "QLineEdit { background:#252c3b; color:white; padding:8px; border:1px solid #657189; }"
                   "QScrollArea { border:none; }");
     pages = new QStackedWidget(this);
     setCentralWidget(pages);
@@ -101,6 +101,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
     top->addWidget(back);
     top->addWidget(title, 1);
     auto *restart = new QPushButton("Заново", gamePage);
+    restart->setObjectName("restartButton");
     connect(restart, &QPushButton::clicked, this, &PuzzleWindow::restartLevel);
     undoButton = new QPushButton("Отменить", gamePage);
     connect(undoButton, &QPushButton::clicked, this, [this] {
@@ -139,7 +140,10 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
     message->setStyleSheet("font-size:14px; color:#f4d18c;");
     gameLayout->addWidget(message);
     auto *field = new QWidget(gamePage);
+    field->setMinimumSize(0, 0);
+    field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     board = new QGridLayout(field);
+    board->setSizeConstraint(QLayout::SetNoConstraint);
     board->setSpacing(8);
     board->setContentsMargins(0, 0, 0, 0);
     board->setAlignment(Qt::AlignCenter);
@@ -165,11 +169,23 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
     bottom->addWidget(rules);
     auto *hint = new QPushButton("Подсказка", gamePage);
     connect(hint, &QPushButton::clicked, this, [this] { message->setText(logic.hint()); });
-    input = new QLineEdit(gamePage);
-    input->setPlaceholderText("Сложность: level 1 / 2 / 3 · restart — повторить");
-    connect(input, &QLineEdit::returnPressed, this, &PuzzleWindow::command);
     bottom->addWidget(hint);
-    bottom->addWidget(input, 1);
+    bottom->addStretch();
+    bottom->addWidget(new QLabel("Сложность:", gamePage));
+    for (int i = 0; i < levels.size(); ++i) {
+        auto *button = new QPushButton(levels[i].name, gamePage);
+        button->setObjectName(QString("switchDifficulty_%1").arg(i));
+        button->setAccessibleName("Выбрать сложность: " + levels[i].name);
+        button->setProperty("difficultySwitch", true);
+        button->setCheckable(true);
+        button->setAutoExclusive(true);
+        button->setMinimumHeight(40);
+        difficultyButtons.append(button);
+        connect(button, &QPushButton::clicked, this, [this, i] {
+            if (logic.levelIndex() != i) startLevel(i);
+        });
+        bottom->addWidget(button);
+    }
     gameLayout->addLayout(bottom);
     QString loadError;
     progressLoaded = progress.load(&loadError);
@@ -200,6 +216,8 @@ void PuzzleWindow::startLevel(int index)
         return;
     }
     title->setText(logic.level().group + " · " + logic.level().name);
+    for (int i = 0; i < difficultyButtons.size(); ++i)
+        difficultyButtons[i]->setChecked(i == index);
     QStringList rules;
     QSet<Rule> seen;
     for (const Tile &tile : logic.level().tiles) seen.insert(tile.rule);
@@ -220,6 +238,9 @@ void PuzzleWindow::startLevel(int index)
     highlightedTile = -1;
     buildBoard();
     pages->setCurrentWidget(gamePage);
+    gamePage->layout()->activate();
+    resizeBoard();
+    QTimer::singleShot(0, this, &PuzzleWindow::resizeBoard);
     resetClock();
     redraw();
 }
@@ -242,13 +263,38 @@ void PuzzleWindow::buildBoard()
     for (int i = 0; i < level.tiles.size(); ++i) {
         auto *button = new QPushButton(board->parentWidget());
         button->setObjectName(QString("tile_%1").arg(i));
-        button->setFixedSize(120, 68);
+        button->setFixedSize(150, 88);
         button->setProperty("tileIndex", i);
         button->installEventFilter(this);
         board->addWidget(button, i / level.columns, i % level.columns);
         connect(button, &QPushButton::clicked, this, [this, i] { clickTile(i); });
     }
     changingBoard = false;
+}
+
+void PuzzleWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    QTimer::singleShot(0, this, &PuzzleWindow::resizeBoard);
+}
+
+void PuzzleWindow::resizeBoard()
+{
+    if (changingBoard || logic.levelIndex() < 0 || pages->currentWidget() != gamePage) return;
+    const int columns = logic.level().columns;
+    const int rows = logic.level().tiles.size() / columns;
+    const QSize available = board->parentWidget()->size();
+    const int width = std::min(columns == 3 ? 220 : 180, (available.width() - board->spacing() * (columns - 1)) / columns);
+    const int height = std::min(columns == 3 ? 144 : 116, (available.height() - board->spacing() * (rows - 1)) / rows);
+    if (width <= 0 || height <= 0) return;
+    const QSize size(width, height);
+    tileFontSize = std::clamp(height / 5, 16, 22);
+    for (int i = 0; i < board->count(); ++i) {
+        auto *widget = board->itemAt(i)->widget();
+        if (widget->size() != size) widget->setFixedSize(size);
+    }
+    board->activate();
+    redraw();
 }
 
 void PuzzleWindow::redraw()
@@ -270,9 +316,9 @@ void PuzzleWindow::redraw()
         const QString border = highlightedTile == i ? "#ffffff" : adjacent && !tile.closed ? "#67d8e6" : "#536078";
         button->setStyleSheet(tile.closed
             ? "QPushButton { background:#1b2230; border:1px dashed #354055; }"
-            : QString("QPushButton { font-size:15px; font-weight:700; color:%1; background:%2; border:2px solid %3; }"
+            : QString("QPushButton { font-size:%4px; font-weight:700; color:%1; background:%2; border:2px solid %3; }"
                       "QPushButton:hover, QPushButton:focus { border:2px solid white; }")
-                .arg(tile.rule == Rule::Normal ? "#ffffff" : "#101622", background(tile), border));
+                .arg(tile.rule == Rule::Normal ? "#ffffff" : "#101622", background(tile), border).arg(tileFontSize));
     }
     stats->setText(QString("Закрыто: %1/%2   ·   Ходы: %3")
         .arg(logic.cleared()).arg(level.tiles.size()).arg(logic.moves()));
@@ -344,18 +390,4 @@ bool PuzzleWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
     return QMainWindow::eventFilter(watched, event);
-}
-
-void PuzzleWindow::command()
-{
-    const QStringList words = input->text().trimmed().split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
-    input->clear();
-    if (words.size() == 1 && words[0].toLower() == "restart") {
-        restartLevel();
-    } else if (words.size() == 2 && words[0].toLower() == "level") {
-        bool ok = false;
-        const int number = words[1].toInt(&ok);
-        if (ok && number >= 1 && number <= PuzzleLogic::levels().size()) startLevel(number - 1);
-        else message->setText("Сложность: level 1 — простой, level 2 — средний, level 3 — сложный.");
-    } else message->setText("Команды: level 1 / 2 / 3 или restart.");
 }

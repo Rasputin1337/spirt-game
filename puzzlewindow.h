@@ -9,10 +9,10 @@ class QLabel;
 class QGridLayout;
 class QVBoxLayout;
 class QStackedWidget;
-class QLineEdit;
 class QPushButton;
 class QTimer;
 class QEvent;
+class QResizeEvent;
 
 class PuzzleWindow : public QMainWindow {
     Q_OBJECT
@@ -20,14 +20,15 @@ public:
     explicit PuzzleWindow(QWidget *parent = nullptr, const QString &progressFile = {});
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 private:
     void startLevel(int index);
     void restartLevel();
     void buildBoard();
+    void resizeBoard();
     void showMenu();
     void redraw();
     void clickTile(int index);
-    void command();
     void refreshProgress();
     void resetClock();
     void pauseClock();
@@ -53,7 +54,8 @@ private:
     bool clockStarted = false;
     int highlightedTile = -1;
     bool changingBoard = false;
-    QLineEdit *input;
+    int tileFontSize = 18;
     QPushButton *undoButton;
     QVector<QPushButton *> levelButtons;
+    QVector<QPushButton *> difficultyButtons;
 };
