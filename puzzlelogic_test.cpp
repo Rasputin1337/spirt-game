@@ -3,51 +3,63 @@
 #include <QSet>
 #include <QTextStream>
 
-static quint32 mask(const PuzzleLogic &logic)
-{
-    quint32 result = 0;
-    for (int i = 0; i < logic.level().tiles.size(); ++i)
-        if (logic.level().tiles[i].closed) result |= quint32(1) << i;
-    return result;
-}
-
-static bool solve(PuzzleLogic &logic, QSet<quint32> &visited)
-{
-    if (logic.solved()) return true;
-    if (visited.contains(mask(logic))) return false;
-    visited.insert(mask(logic));
-    for (int i = 0; i < logic.level().tiles.size(); ++i) {
-        if (!logic.reason(i).isEmpty()) continue;
-        logic.activate(i);
-        if (solve(logic, visited)) return true;
-        logic.undo();
-    }
-    return false;
-}
-
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QTextStream out(stdout);
-    PuzzleLogic diagonals;
-    diagonals.start(1);
-    for (int i : {1, 3, 5, 7}) if (!diagonals.activate(i)) return 2;
-    if (diagonals.activate(4)) return 3; // Four corners must still block the centre.
-    for (int i : {0, 2, 6, 8}) if (!diagonals.activate(i)) return 4;
-    if (!diagonals.activate(4) || !diagonals.solved()) return 5;
-    diagonals.start(2);
-    for (int i : {0, 2, 6, 8}) if (diagonals.activate(i)) return 6;
-    if (!diagonals.activate(4) || !diagonals.activate(0)) return 7;
-    if (!diagonals.undo() || !diagonals.undo() || diagonals.activate(0)) return 8;
     for (int i = 0; i < PuzzleLogic::levels().size(); ++i) {
+      QSet<QString> variants;
+      for (quint32 seed = 0; seed < 64; ++seed) {
         PuzzleLogic logic;
-        logic.start(i);
-        QSet<quint32> visited;
-        if (!solve(logic, visited)) {
-            out << "UNSOLVABLE " << i + 1 << ": " << logic.level().name << Qt::endl;
+        if (!logic.start(i, seed)) {
+            out << "Generation failed: mode " << i + 1 << ", seed " << seed << Qt::endl;
             return 1;
         }
-        out << "OK " << i + 1 << ": " << logic.level().name << Qt::endl;
+        const Level initial = logic.level();
+        QString signature;
+        for (const Tile &tile : initial.tiles)
+            signature += QString("%1:%2;").arg(int(tile.rule)).arg(tile.value);
+        variants.insert(signature);
+        const auto solution = logic.solution();
+        if (solution.size() != initial.tiles.size() || logic.cleared() != 0) return 2;
+        for (int index : solution) {
+            // Validate that both yellow rules and exact counts include diagonals.
+            const auto &tiles = logic.level().tiles;
+            for (int target = 0; target < tiles.size(); ++target) {
+                if (tiles[target].closed) continue;
+                int open = 0;
+                bool blocked = false;
+                for (int other = 0; other < tiles.size(); ++other) {
+                    if (other == target || tiles[other].closed) continue;
+                    if (qAbs(other / 4 - target / 4) <= 1 && qAbs(other % 4 - target % 4) <= 1) {
+                        ++open;
+                        blocked |= tiles[other].rule == Rule::MeFirst;
+                    }
+                }
+                if (blocked && logic.reason(target).isEmpty()) return 3;
+                if (tiles[target].rule == Rule::Exact && open != tiles[target].value
+                    && logic.reason(target).isEmpty()) return 4;
+                if (tiles[target].rule == Rule::NeighborsFirst && open > 0
+                    && logic.reason(target).isEmpty()) return 5;
+            }
+            if (!logic.activate(index)) return 6;
+        }
+        if (!logic.solved() || !logic.undo() || logic.solved()) return 7;
+        logic.restart();
+        if (logic.cleared() != 0 || logic.moves() != 0) return 8;
+        for (int j = 0; j < initial.tiles.size(); ++j)
+            if (logic.level().tiles[j].rule != initial.tiles[j].rule
+                || logic.level().tiles[j].value != initial.tiles[j].value) return 9;
+        if (logic.start(-1, seed) || logic.start(4, seed)) return 11;
+        if (!logic.start(i, seed)) return 12;
+        bool changed = false;
+        for (int j = 0; j < initial.tiles.size(); ++j)
+            changed |= logic.level().tiles[j].rule != initial.tiles[j].rule
+                || logic.level().tiles[j].value != initial.tiles[j].value;
+        if (!changed) return 13;
+      }
+      if (variants.size() < 48) return 10;
+      out << "OK mode " << i + 1 << ": 64 solved variants, " << variants.size() << " distinct layouts" << Qt::endl;
     }
     return 0;
 }

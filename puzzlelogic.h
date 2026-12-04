@@ -23,6 +23,8 @@ class PuzzleLogic {
 public:
     static const QVector<Level> &levels();
     bool start(int levelIndex);
+    bool start(int levelIndex, quint32 seed);
+    void restart();
     bool undo();
     QString reason(int index) const;
     bool activate(int index);
@@ -32,11 +34,13 @@ public:
     int levelIndex() const { return m_levelIndex; }
     const Level &level() const { return m_level; }
     QString hint() const;
+    QVector<int> solution() const;
     static QString label(const Tile &tile);
     static QString ruleName(const Tile &tile);
 private:
     QVector<int> neighbors(int index) const;
     Level m_level;
+    Level m_initial;
     int m_levelIndex = -1;
     QVector<int> m_history;
 };

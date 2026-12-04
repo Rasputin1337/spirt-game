@@ -54,7 +54,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     auto *menuHeading = new QLabel("Spirt Game · головоломки", menuPage);
     menuHeading->setObjectName("heading");
     menuLayout->addWidget(menuHeading);
-    menuLayout->addWidget(new QLabel("Закрой все плитки, соблюдая правила. Выбери уровень:", menuPage));
+    menuLayout->addWidget(new QLabel("4 сложных уровня · 16 плиток · новая раскладка в каждой партии", menuPage));
     auto *scroll = new QScrollArea(menuPage);
     scroll->setWidgetResizable(true);
     auto *listWidget = new QWidget(scroll);
@@ -72,6 +72,9 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
         button->setMinimumHeight(53);
         button->setAccessibleName(QString("Уровень %1: %2").arg(i + 1).arg(levels[i].name));
         levelList->addWidget(button);
+        auto *summary = new QLabel(levels[i].description, listWidget);
+        summary->setWordWrap(true);
+        levelList->addWidget(summary);
         levelButtons.append(button);
         connect(button, &QPushButton::clicked, this, [this, i] { startLevel(i); });
     }
@@ -92,7 +95,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     top->addWidget(back);
     top->addWidget(title, 1);
     auto *restart = new QPushButton("Заново", gamePage);
-    connect(restart, &QPushButton::clicked, this, [this] { startLevel(logic.levelIndex()); });
+    connect(restart, &QPushButton::clicked, this, &PuzzleWindow::restartLevel);
     undoButton = new QPushButton("Отменить", gamePage);
     connect(undoButton, &QPushButton::clicked, this, [this] {
         if (logic.undo()) { message->setText("Последний ход отменён"); redraw(); }
@@ -117,6 +120,9 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     board->setSpacing(12);
     board->setAlignment(Qt::AlignCenter);
     gameLayout->addWidget(field, 1);
+    auto *newLayout = new QPushButton("Новая раскладка", gamePage);
+    connect(newLayout, &QPushButton::clicked, this, [this] { startLevel(logic.levelIndex()); });
+    gameLayout->addWidget(newLayout, 0, Qt::AlignRight);
     auto *bottom = new QHBoxLayout;
     auto *rules = new QPushButton("Правила", gamePage);
     connect(rules, &QPushButton::clicked, this, [this] {
@@ -135,7 +141,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     auto *hint = new QPushButton("Подсказка", gamePage);
     connect(hint, &QPushButton::clicked, this, [this] { message->setText(logic.hint()); });
     input = new QLineEdit(gamePage);
-    input->setPlaceholderText("Команды: level 1…12, restart");
+    input->setPlaceholderText("Команды: level 1…4, restart");
     connect(input, &QLineEdit::returnPressed, this, &PuzzleWindow::command);
     bottom->addWidget(hint);
     bottom->addWidget(input, 1);
@@ -163,10 +169,27 @@ void PuzzleWindow::showMenu()
 
 void PuzzleWindow::startLevel(int index)
 {
-    if (!logic.start(index)) return;
+    if (!logic.start(index)) {
+        QMessageBox::information(this, "Раскладка", "Не удалось подобрать раскладку. Попробуй ещё раз.");
+        return;
+    }
     title->setText(QString("%1. %2").arg(index + 1).arg(logic.level().name));
     description->setText(logic.level().description);
-    message->setText("Соседи — все клетки вокруг, включая диагональные. Подробности — в кнопке «Правила».");
+    message->setText("Очисти поле. Соседи считаются по всем 8 направлениям.");
+    buildBoard();
+    pages->setCurrentWidget(gamePage);
+    redraw();
+}
+
+void PuzzleWindow::restartLevel()
+{
+    logic.restart();
+    message->setText("Та же раскладка с начала. Соседи считаются по всем 8 направлениям.");
+    redraw();
+}
+
+void PuzzleWindow::buildBoard()
+{
     while (auto *item = board->takeAt(0)) {
         delete item->widget();
         delete item;
@@ -179,8 +202,6 @@ void PuzzleWindow::startLevel(int index)
         board->addWidget(button, i / level.columns, i % level.columns);
         connect(button, &QPushButton::clicked, this, [this, i] { clickTile(i); });
     }
-    pages->setCurrentWidget(gamePage);
-    redraw();
 }
 
 void PuzzleWindow::redraw()
@@ -226,11 +247,11 @@ void PuzzleWindow::command()
     const QStringList words = input->text().trimmed().split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
     input->clear();
     if (words.size() == 1 && words[0].toLower() == "restart") {
-        startLevel(logic.levelIndex());
+        restartLevel();
     } else if (words.size() == 2 && words[0].toLower() == "level") {
         bool ok = false;
         const int number = words[1].toInt(&ok);
         if (ok && number >= 1 && number <= PuzzleLogic::levels().size()) startLevel(number - 1);
-        else message->setText("Укажи номер уровня от 1 до 12: level 3");
-    } else message->setText("Команды: level 1…12 или restart. Лишние слова не нужны.");
+        else message->setText("Укажи номер уровня от 1 до 4: level 3");
+    } else message->setText("Команды: level 1…4 или restart.");
 }

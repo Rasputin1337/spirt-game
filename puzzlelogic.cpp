@@ -2,6 +2,9 @@
 
 #include <QStringList>
 #include <QSet>
+#include <QRandomGenerator>
+#include <algorithm>
+#include <random>
 
 namespace {
 Level makeLevel(const QString &name, const QString &group, const QString &description,
@@ -34,7 +37,7 @@ quint32 stateMask(const PuzzleLogic &logic)
     return mask;
 }
 
-bool canFinish(PuzzleLogic &logic, QSet<quint32> &visited)
+bool canFinish(PuzzleLogic &logic, QSet<quint32> &visited, QVector<int> &path)
 {
     if (logic.solved()) return true;
     const quint32 mask = stateMask(logic);
@@ -43,9 +46,11 @@ bool canFinish(PuzzleLogic &logic, QSet<quint32> &visited)
     for (int i = 0; i < logic.level().tiles.size(); ++i) {
         if (!logic.reason(i).isEmpty()) continue;
         logic.activate(i);
-        const bool found = canFinish(logic, visited);
+        path.append(i);
+        const bool found = canFinish(logic, visited, path);
         logic.undo();
         if (found) return true;
+        path.removeLast();
     }
     return false;
 }
@@ -54,41 +59,79 @@ bool canFinish(PuzzleLogic &logic, QSet<quint32> &visited)
 const QVector<Level> &PuzzleLogic::levels()
 {
     static const QVector<Level> result = {
-        makeLevel("Знакомство", "Лёгкие", "Убери обычные плитки. Звезда закрывается последней.",
-                  {". . .", ". S .", ". . ."}),
-        makeLevel("Освободи жёлтую", "Лёгкие", "Сначала закрой все 8 плиток вокруг жёлтой, включая угловые. Затем закрой её.",
-                  {". . .", ". D .", ". . ."}),
-        makeLevel("Начни с жёлтой", "Лёгкие", "Сначала закрой жёлтую. Она блокирует все плитки вокруг себя, включая угловые.",
-                  {". . .", ". U .", ". . ."}),
-        makeLevel("По порядку", "Средние", "Числа закрываются по возрастанию.",
-                  {". 2 .", "1 . 3", ". . S"}),
-        makeLevel("Найди ключ", "Средние", "Ключ открывает замок. Звезда последняя.",
-                  {". L .", "K . .", ". . S"}),
-        makeLevel("Две жёлтые", "Средние", "«Сначала я» открывает доступ к соседям. «Сначала соседи» ждёт их закрытия.",
-                  {"U . . .", ". . . .", ". . . .", ". . . D"}),
-        makeLevel("Оставь двоих", "Сложные", "У розовой плитки должно остаться ровно 2 открытых соседа. Диагонали тоже считаются.",
-                  {". . . .", ". E2 . .", ". . . .", ". . . S"}),
-        makeLevel("Ключ под условием", "Сложные", "Закрой «Сначала я», затем ключ и замок.",
-                  {"U K . .", ". . . .", ". . L .", ". . . S"}),
-        makeLevel("Цепочка условий", "Сложные", "Сочетай порядок, соседей и точное число.",
-                  {"1 . . S", ". D . 2", ". . . .", "E1 . . ."}),
-        makeLevel("Общий сосед", "Экспертные", "У каждой розовой плитки должно остаться ровно 2 соседа, включая диагональные.",
-                  {". . . .", ". E2 . .", ". . E2 .", ". . . S"}),
-        makeLevel("Два замка", "Экспертные", "Закрой ключ раньше обоих замков.",
-                  {"U . L .", ". . . .", ". K . .", ". . L D"}),
-        makeLevel("Финальный узел", "Экспертные", "Все правила вместе: продумай порядок.",
-                  {"U . 1 .", ". K . E2", "2 . L .", ". D . S"})
+        makeLevel("Жёлтые узлы", "Сложные", "Жёлтые задают порядок. Розовые требуют точного числа соседей.",
+                  {"U . . E2", ". D . .", "E1 . . .", ". . . S"}),
+        makeLevel("Ключевой порядок", "Сложные", "Ключ перед замками. Числа по порядку. Не потеряй нужных соседей.",
+                  {"K L E2 .", "1 . . 2", ". E1 . L", ". . 3 S"}),
+        makeLevel("Точный расчёт", "Очень сложные", "Четыре розовые плитки делят соседей. Планируй, кого оставить.",
+                  {". E1 . .", "E2 . E2 .", ". E1 . .", ". . . S"}),
+        makeLevel("Переплетение", "Очень сложные", "Все условия вместе. Ключ, порядок, жёлтые и точное число соседей.",
+                  {"U . 1 E2", ". K . L", "2 . E1 .", ". D . S"})
     };
     return result;
 }
 
 bool PuzzleLogic::start(int levelIndex)
 {
+    return start(levelIndex, QRandomGenerator::global()->generate());
+}
+
+bool PuzzleLogic::start(int levelIndex, quint32 seed)
+{
     if (levelIndex < 0 || levelIndex >= levels().size()) return false;
-    m_levelIndex = levelIndex;
-    m_level = levels()[levelIndex];
+    std::mt19937 generator(seed);
+    // Generate a legal complete ordering first, then derive the exact-neighbor
+    // counts from that ordering. Replaying it verifies the real rules as well.
+    for (int attempt = 0; attempt < 256; ++attempt) {
+        PuzzleLogic candidate;
+        candidate.m_level = levels()[levelIndex];
+        std::shuffle(candidate.m_level.tiles.begin(), candidate.m_level.tiles.end(), generator);
+        Level generated = candidate.m_level;
+        for (Tile &tile : candidate.m_level.tiles)
+            if (tile.rule == Rule::Exact) tile.rule = Rule::Normal;
+        QVector<int> order;
+        bool valid = true;
+        while (!candidate.solved()) {
+            QVector<int> available;
+            for (int i = 0; i < generated.tiles.size(); ++i)
+                if (candidate.reason(i).isEmpty()) available.append(i);
+            if (available.isEmpty()) { valid = false; break; }
+            const int index = available[std::uniform_int_distribution<int>(0, int(available.size()) - 1)(generator)];
+            if (generated.tiles[index].rule == Rule::Exact) {
+                int count = 0;
+                const auto adjacent = candidate.neighbors(index);
+                for (int neighbor : adjacent) count += !candidate.m_level.tiles[neighbor].closed;
+                // Exact tiles must require preparation, rather than being free
+                // at the beginning or acting as another 'neighbors first'.
+                if (count < 1 || count > 3 || count == adjacent.size()) { valid = false; break; }
+                generated.tiles[index].value = count;
+            }
+            candidate.activate(index);
+            order.append(index);
+        }
+        if (!valid) continue;
+        candidate.m_level = generated;
+        candidate.m_history.clear();
+        for (int index : order)
+            if (!candidate.activate(index)) { valid = false; break; }
+        if (!valid || !candidate.solved()) continue;
+        bool same = m_levelIndex == levelIndex && m_initial.tiles.size() == generated.tiles.size();
+        for (int i = 0; same && i < generated.tiles.size(); ++i)
+            same = generated.tiles[i].rule == m_initial.tiles[i].rule
+                && generated.tiles[i].value == m_initial.tiles[i].value;
+        if (same) continue;
+        m_levelIndex = levelIndex;
+        m_initial = generated;
+        restart();
+        return true;
+    }
+    return false; // Keep the existing game intact if generation fails.
+}
+
+void PuzzleLogic::restart()
+{
+    m_level = m_initial;
     m_history.clear();
-    return true;
 }
 
 QVector<int> PuzzleLogic::neighbors(int index) const
@@ -170,17 +213,20 @@ bool PuzzleLogic::solved() const
 
 QString PuzzleLogic::hint() const
 {
-    PuzzleLogic copy = *this;
-    for (int i = 0; i < m_level.tiles.size(); ++i) {
-        if (!reason(i).isEmpty()) continue;
-        copy.activate(i);
-        QSet<quint32> visited;
-        const bool safe = canFinish(copy, visited);
-        copy.undo();
-        if (safe) return QString("Подходящий ход: ряд %1, столбец %2")
-            .arg(i / m_level.columns + 1).arg(i % m_level.columns + 1);
-    }
+    const auto path = solution();
+    if (!path.isEmpty()) return QString("Подходящий ход: ряд %1, столбец %2")
+        .arg(path.first() / m_level.columns + 1).arg(path.first() % m_level.columns + 1);
+    if (solved()) return "Поле очищено! Попробуй новую раскладку.";
     return "Из текущего положения решения нет. Используй «Отменить» или «Заново».";
+}
+
+QVector<int> PuzzleLogic::solution() const
+{
+    PuzzleLogic copy = *this;
+    QVector<int> path;
+    QSet<quint32> visited;
+    if (!canFinish(copy, visited, path)) return {};
+    return path;
 }
 
 QString PuzzleLogic::label(const Tile &tile)

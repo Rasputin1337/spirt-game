@@ -17,6 +17,8 @@ public:
     explicit PuzzleWindow(QWidget *parent = nullptr);
 private:
     void startLevel(int index);
+    void restartLevel();
+    void buildBoard();
     void showMenu();
     void redraw();
     void clickTile(int index);
