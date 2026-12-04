@@ -8,6 +8,9 @@
 #include <QTimer>
 #include <QEventLoop>
 #include <QTemporaryDir>
+#include "profiledialog.h"
+#include <QFile>
+#include <QKeyEvent>
 
 static int runChecks(int argc, char **argv)
 {
@@ -58,6 +61,37 @@ static int runChecks(int argc, char **argv)
         QTimer::singleShot(300, &loop, &QEventLoop::quit);
         loop.exec();
     };
+    const auto openProfile = [&]() -> ProfileDialog * {
+        window.findChild<QPushButton *>("profileButton")->click();
+        QApplication::processEvents();
+        for (auto *dialog : window.findChildren<ProfileDialog *>())
+            if (dialog->isVisible()) return dialog;
+        return nullptr;
+    };
+    auto *profile = openProfile();
+    if (!profile || timer->isActive()) return 40;
+    auto *command = profile->findChild<QLineEdit *>("profileCommand");
+    auto *execute = profile->findChild<QPushButton *>("profileExecute");
+    command->setText("name Тестовый игрок");
+    QKeyEvent enterCommand(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(command, &enterCommand);
+    QApplication::processEvents();
+    if (!profile->isVisible()) return 50;
+    if (profile->findChild<QLabel *>("profilePlayerName")->text() != "Игрок: Тестовый игрок") return 41;
+    QFile profileFile(storage.path() + "/progress.json");
+    if (!profileFile.open(QIODevice::ReadOnly)) return 42;
+    const QByteArray saved = profileFile.readAll(); profileFile.close();
+    command->setText("profile extra"); execute->click();
+    if (!profile->findChild<QLabel *>("profileFeedback")->text().contains("не принимает аргументы")) return 43;
+    command->setText("profile"); execute->click();
+    if (!profileFile.open(QIODevice::ReadOnly) || profileFile.readAll() != saved) return 44;
+    profileFile.close();
+    const int profilePreview = args.indexOf("--profile-preview");
+    if (profilePreview >= 0 && profilePreview + 1 < args.size())
+        if (!profile->grab().save(args[profilePreview + 1])) return 45;
+    profile->reject();
+    QApplication::processEvents();
+    if (!window.findChild<QLabel *>("playerSummary")->text().contains("Тестовый игрок")) return 46;
     for (auto *button : window.findChildren<QPushButton *>())
         if (button->text() == "Подсказка") button->click();
     QEvent enter(QEvent::Enter);
@@ -69,6 +103,14 @@ static int runChecks(int argc, char **argv)
     QApplication::processEvents();
     waitForTick();
     if (!timer->isActive() || timeLabel->text() == "Время 0:00.0") return 23;
+    profile = openProfile();
+    if (!profile || timer->isActive()) return 47;
+    const QString pausedTime = timeLabel->text();
+    waitForTick();
+    if (timeLabel->text() != pausedTime) return 48;
+    profile->reject();
+    QApplication::processEvents();
+    if (!timer->isActive()) return 49;
     if (!unchanged()) return 2;
     int last = -1;
     for (int step = 0; step < 15; ++step) {

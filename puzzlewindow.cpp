@@ -1,4 +1,5 @@
 #include "puzzlewindow.h"
+#include "profiledialog.h"
 
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -57,7 +58,17 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
     menuLayout->setContentsMargins(25, 20, 25, 20);
     auto *menuHeading = new QLabel("Spirt Game · головоломки", menuPage);
     menuHeading->setObjectName("heading");
-    menuLayout->addWidget(menuHeading);
+    auto *menuHeader = new QHBoxLayout;
+    menuHeader->addWidget(menuHeading, 1);
+    auto *menuProfile = new QPushButton("Профиль", menuPage);
+    menuProfile->setObjectName("menuProfileButton");
+    connect(menuProfile, &QPushButton::clicked, this, &PuzzleWindow::showProfile);
+    menuHeader->addWidget(menuProfile);
+    menuLayout->addLayout(menuHeader);
+    playerSummary = new QLabel(menuPage);
+    playerSummary->setObjectName("playerSummary");
+    playerSummary->setWordWrap(true);
+    menuLayout->addWidget(playerSummary);
     menuLayout->addWidget(new QLabel("Выбери сложность. Задачки внутри идут в случайном порядке.", menuPage));
     auto *scroll = new QScrollArea(menuPage);
     scroll->setWidgetResizable(true);
@@ -170,6 +181,10 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
     auto *hint = new QPushButton("Подсказка", gamePage);
     connect(hint, &QPushButton::clicked, this, [this] { message->setText(logic.hint()); });
     bottom->addWidget(hint);
+    auto *profile = new QPushButton("Профиль", gamePage);
+    profile->setObjectName("profileButton");
+    connect(profile, &QPushButton::clicked, this, &PuzzleWindow::showProfile);
+    bottom->addWidget(profile);
     bottom->addStretch();
     bottom->addWidget(new QLabel("Сложность:", gamePage));
     for (int i = 0; i < levels.size(); ++i) {
@@ -188,16 +203,39 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
     }
     gameLayout->addLayout(bottom);
     QString loadError;
-    progressLoaded = progress.load(&loadError);
-    if (!progressLoaded) menuLayout->addWidget(new QLabel(loadError, menuPage));
+    progress.load(&loadError);
+    storageWarning = new QLabel(loadError, menuPage);
+    storageWarning->setWordWrap(true);
+    storageWarning->setStyleSheet("color:#f4d18c;");
+    menuLayout->addWidget(storageWarning);
     refreshProgress();
     showMenu();
 }
 
 void PuzzleWindow::refreshProgress()
 {
+    int completed = 0;
+    for (int i = 1; i <= 3; ++i) completed += progress.isComplete(i);
+    playerSummary->setText(QString("Игрок: %1 · Решены задачи на %2 из 3 сложностей")
+        .arg(progress.playerName()).arg(completed));
+    if (progress.isWritable()) storageWarning->clear();
     for (int i = 0; i < levelButtons.size(); ++i)
-        levelButtons[i]->setText(PuzzleLogic::levels()[i].name);
+        levelButtons[i]->setText(PuzzleLogic::levels()[i].name
+            + (progress.isComplete(i + 1) ? "  ✓" : QString()));
+}
+
+void PuzzleWindow::showProfile()
+{
+    const bool wasRunning = timer->isActive();
+    pauseClock();
+    auto *dialog = new ProfileDialog(progress, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &ProfileDialog::profileChanged, this, &PuzzleWindow::refreshProgress);
+    connect(dialog, &QDialog::finished, this, [this, wasRunning] {
+        refreshProgress();
+        if (wasRunning && pages->currentWidget() == gamePage) resumeClock();
+    });
+    dialog->open();
 }
 
 void PuzzleWindow::showMenu()
@@ -335,7 +373,7 @@ void PuzzleWindow::clickTile(int index)
     if (logic.solved()) {
         pauseClock();
         QString error;
-        if (progressLoaded && progress.complete(logic.levelIndex() + 1, &error))
+        if (progress.complete(logic.levelIndex() + 1, &error))
             message->setText("Решено! Нажми «Следующая задачка» — сложность сохранится.");
         else message->setText("Задачка решена, но результат не сохранён. " + error);
         refreshProgress();

@@ -30,6 +30,7 @@ private:
     void redraw();
     void clickTile(int index);
     void refreshProgress();
+    void showProfile();
     void resetClock();
     void pauseClock();
     void resumeClock();
@@ -37,7 +38,8 @@ private:
     qint64 elapsedMs() const;
     PuzzleLogic logic;
     ProgressStore progress;
-    bool progressLoaded = false;
+    QLabel *playerSummary;
+    QLabel *storageWarning;
     QStackedWidget *pages;
     QWidget *menuPage;
     QWidget *gamePage;
