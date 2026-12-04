@@ -13,7 +13,7 @@ QString ProgressStore::path() const
 {
     if (!filePath.isEmpty()) return filePath;
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        + "/puzzle-modes-progress.json";
+        + "/puzzle-difficulty-progress.json";
 }
 
 bool ProgressStore::load(QString *error)
@@ -35,7 +35,7 @@ bool ProgressStore::load(QString *error)
     }
     QSet<int> parsed;
     for (const QJsonValue &value : root.value("completed").toArray()) {
-        if (!value.isDouble() || value.toInt() < 1 || value.toInt() > 4
+        if (!value.isDouble() || value.toInt() < 1 || value.toInt() > 3
             || value.toDouble() != value.toInt()) {
             if (error) *error = "Файл прогресса содержит неверный номер уровня";
             return false;
@@ -73,7 +73,7 @@ bool ProgressStore::save(QString *error) const
 
 bool ProgressStore::complete(int level, QString *error)
 {
-    if (level < 1 || level > 4) return false;
+    if (level < 1 || level > 3) return false;
     if (completed.contains(level)) return true;
     completed.insert(level);
     if (save(error)) return true;

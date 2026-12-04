@@ -54,7 +54,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     auto *menuHeading = new QLabel("Spirt Game · головоломки", menuPage);
     menuHeading->setObjectName("heading");
     menuLayout->addWidget(menuHeading);
-    menuLayout->addWidget(new QLabel("4 сложных уровня · 16 плиток · новая раскладка в каждой партии", menuPage));
+    menuLayout->addWidget(new QLabel("Выбери сложность. Задачки внутри идут в случайном порядке.", menuPage));
     auto *scroll = new QScrollArea(menuPage);
     scroll->setWidgetResizable(true);
     auto *listWidget = new QWidget(scroll);
@@ -70,7 +70,8 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
         }
         auto *button = new QPushButton(listWidget);
         button->setMinimumHeight(53);
-        button->setAccessibleName(QString("Уровень %1: %2").arg(i + 1).arg(levels[i].name));
+        button->setAccessibleName("Сложность: " + levels[i].name);
+        button->setObjectName(QString("difficulty_%1").arg(i));
         levelList->addWidget(button);
         auto *summary = new QLabel(levels[i].description, listWidget);
         summary->setWordWrap(true);
@@ -85,7 +86,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     auto *gameLayout = new QVBoxLayout(gamePage);
     gameLayout->setContentsMargins(24, 18, 24, 20);
     auto *top = new QHBoxLayout;
-    auto *back = new QPushButton("← Уровни", gamePage);
+    auto *back = new QPushButton("← Сложность", gamePage);
     connect(back, &QPushButton::clicked, this, &PuzzleWindow::showMenu);
     title = new QLabel(gamePage);
     title->setObjectName("heading");
@@ -120,7 +121,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     board->setSpacing(12);
     board->setAlignment(Qt::AlignCenter);
     gameLayout->addWidget(field, 1);
-    auto *newLayout = new QPushButton("Новая раскладка", gamePage);
+    auto *newLayout = new QPushButton("Следующая задачка", gamePage);
     connect(newLayout, &QPushButton::clicked, this, [this] { startLevel(logic.levelIndex()); });
     gameLayout->addWidget(newLayout, 0, Qt::AlignRight);
     auto *bottom = new QHBoxLayout;
@@ -141,7 +142,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     auto *hint = new QPushButton("Подсказка", gamePage);
     connect(hint, &QPushButton::clicked, this, [this] { message->setText(logic.hint()); });
     input = new QLineEdit(gamePage);
-    input->setPlaceholderText("Команды: level 1…4, restart");
+    input->setPlaceholderText("Сложность: level 1 / 2 / 3 · restart — повторить");
     connect(input, &QLineEdit::returnPressed, this, &PuzzleWindow::command);
     bottom->addWidget(hint);
     bottom->addWidget(input, 1);
@@ -156,9 +157,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
 void PuzzleWindow::refreshProgress()
 {
     for (int i = 0; i < levelButtons.size(); ++i)
-        levelButtons[i]->setText(QString("%1  %2. %3")
-            .arg(progress.isComplete(i + 1) ? "✓" : "○")
-            .arg(i + 1).arg(PuzzleLogic::levels()[i].name));
+        levelButtons[i]->setText(PuzzleLogic::levels()[i].name);
 }
 
 void PuzzleWindow::showMenu()
@@ -173,7 +172,7 @@ void PuzzleWindow::startLevel(int index)
         QMessageBox::information(this, "Раскладка", "Не удалось подобрать раскладку. Попробуй ещё раз.");
         return;
     }
-    title->setText(QString("%1. %2").arg(index + 1).arg(logic.level().name));
+    title->setText(logic.level().group + " · " + logic.level().name);
     description->setText(logic.level().description);
     message->setText("Очисти поле. Соседи считаются по всем 8 направлениям.");
     buildBoard();
@@ -235,8 +234,8 @@ void PuzzleWindow::clickTile(int index)
     if (logic.solved()) {
         QString error;
         if (progressLoaded && progress.complete(logic.levelIndex() + 1, &error))
-            message->setText("Уровень пройден! Прогресс сохранён.");
-        else message->setText("Уровень пройден, но прогресс не сохранён. " + error);
+            message->setText("Решено! Нажми «Следующая задачка» — сложность сохранится.");
+        else message->setText("Задачка решена, но результат не сохранён. " + error);
         refreshProgress();
     } else message->setText("Верный ход. Продолжай или открой подсказку.");
     redraw();
@@ -252,6 +251,6 @@ void PuzzleWindow::command()
         bool ok = false;
         const int number = words[1].toInt(&ok);
         if (ok && number >= 1 && number <= PuzzleLogic::levels().size()) startLevel(number - 1);
-        else message->setText("Укажи номер уровня от 1 до 4: level 3");
-    } else message->setText("Команды: level 1…4 или restart.");
+        else message->setText("Сложность: level 1 — простой, level 2 — средний, level 3 — сложный.");
+    } else message->setText("Команды: level 1 / 2 / 3 или restart.");
 }

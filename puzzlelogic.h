@@ -41,6 +41,8 @@ private:
     QVector<int> neighbors(int index) const;
     Level m_level;
     Level m_initial;
+    QVector<QVector<int>> m_remainingTasks = QVector<QVector<int>>(3);
+    QVector<int> m_lastTask = {-1, -1, -1};
     int m_levelIndex = -1;
     QVector<int> m_history;
 };

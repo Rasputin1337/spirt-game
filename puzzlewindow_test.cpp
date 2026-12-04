@@ -12,11 +12,18 @@ int main(int argc, char **argv)
     PuzzleWindow window;
     window.show();
     QApplication::processEvents();
+    const auto args = app.arguments();
+    const int menuPreview = args.indexOf("--menu-preview");
+    if (menuPreview >= 0 && menuPreview + 1 < args.size())
+        if (!window.grab().save(args[menuPreview + 1])) return 10;
+    int difficulties = 0;
     for (auto *button : window.findChildren<QPushButton *>())
-        if (button->accessibleName() == "Уровень 1: Жёлтые узлы") button->click();
+        difficulties += button->accessibleName().startsWith("Сложность:");
+    if (difficulties != 3) return 11;
+    for (auto *button : window.findChildren<QPushButton *>())
+        if (button->accessibleName() == "Сложность: Сложный") button->click();
     QApplication::processEvents();
     QVector<QPushButton *> cells;
-    const auto args = app.arguments();
     const int preview = args.indexOf("--preview");
     if (preview >= 0 && preview + 1 < args.size())
         if (!window.grab().save(args[preview + 1])) return 9;
@@ -64,9 +71,22 @@ int main(int argc, char **argv)
     for (int i = 0; i < cells.size(); ++i)
         if (cells[i]->text() != original[i] || !cells[i]->isEnabled()) return 6;
     if (!unchanged()) return 7;
-    input->setText("level 5");
+    input->setText("level 4");
     QMetaObject::invokeMethod(input, "returnPressed", Qt::DirectConnection);
     for (int i = 0; i < cells.size(); ++i)
         if (cells[i]->text() != original[i]) return 8;
+    // The next task must keep the difficulty and choose another task type.
+    QString currentTitle;
+    for (auto *label : window.findChildren<QLabel *>())
+        if (label->objectName() == "heading" && label->isVisible()) currentTitle = label->text();
+    for (auto *button : window.findChildren<QPushButton *>())
+        if (button->text() == "Следующая задачка") button->click();
+    QString nextTitle;
+    for (auto *label : window.findChildren<QLabel *>())
+        if (label->objectName() == "heading" && label->isVisible()) nextTitle = label->text();
+    if (!nextTitle.startsWith("Сложный ·") || nextTitle == currentTitle) return 12;
+    input->setText("level 1");
+    QMetaObject::invokeMethod(input, "returnPressed", Qt::DirectConnection);
+    if (!window.findChild<QPushButton *>("tile_8") || window.findChild<QPushButton *>("tile_9")) return 13;
     return 0;
 }

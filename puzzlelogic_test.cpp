@@ -9,6 +9,7 @@ int main(int argc, char **argv)
     QTextStream out(stdout);
     for (int i = 0; i < PuzzleLogic::levels().size(); ++i) {
       QSet<QString> variants;
+      QSet<QString> tasks;
       for (quint32 seed = 0; seed < 64; ++seed) {
         PuzzleLogic logic;
         if (!logic.start(i, seed)) {
@@ -16,6 +17,13 @@ int main(int argc, char **argv)
             return 1;
         }
         const Level initial = logic.level();
+        tasks.insert(initial.name);
+        if (initial.columns != (i == 0 ? 3 : 4)
+            || initial.tiles.size() != (i == 0 ? 9 : 16)) return 14;
+        int exactCount = 0;
+        for (const Tile &tile : initial.tiles) exactCount += tile.rule == Rule::Exact;
+        if ((i == 0 && exactCount != 0) || (i == 1 && exactCount > 1)
+            || (i == 2 && exactCount < 2)) return 15;
         QString signature;
         for (const Tile &tile : initial.tiles)
             signature += QString("%1:%2;").arg(int(tile.rule)).arg(tile.value);
@@ -31,7 +39,8 @@ int main(int argc, char **argv)
                 bool blocked = false;
                 for (int other = 0; other < tiles.size(); ++other) {
                     if (other == target || tiles[other].closed) continue;
-                    if (qAbs(other / 4 - target / 4) <= 1 && qAbs(other % 4 - target % 4) <= 1) {
+                    const int columns = initial.columns;
+                    if (qAbs(other / columns - target / columns) <= 1 && qAbs(other % columns - target % columns) <= 1) {
                         ++open;
                         blocked |= tiles[other].rule == Rule::MeFirst;
                     }
@@ -50,7 +59,7 @@ int main(int argc, char **argv)
         for (int j = 0; j < initial.tiles.size(); ++j)
             if (logic.level().tiles[j].rule != initial.tiles[j].rule
                 || logic.level().tiles[j].value != initial.tiles[j].value) return 9;
-        if (logic.start(-1, seed) || logic.start(4, seed)) return 11;
+        if (logic.start(-1, seed) || logic.start(3, seed)) return 11;
         if (!logic.start(i, seed)) return 12;
         bool changed = false;
         for (int j = 0; j < initial.tiles.size(); ++j)
@@ -58,8 +67,17 @@ int main(int argc, char **argv)
                 || logic.level().tiles[j].value != initial.tiles[j].value;
         if (!changed) return 13;
       }
-      if (variants.size() < 48) return 10;
-      out << "OK mode " << i + 1 << ": 64 solved variants, " << variants.size() << " distinct layouts" << Qt::endl;
+      if (variants.size() < 24 || tasks.size() != 4) return 10;
+      PuzzleLogic sequence;
+      for (int cycle = 0; cycle < 3; ++cycle) {
+          QSet<QString> names;
+          for (int j = 0; j < 4; ++j) {
+              if (!sequence.start(i, quint32(cycle * 4 + j))) return 16;
+              names.insert(sequence.level().name);
+          }
+          if (names.size() != 4) return 17; // Each task occurs once per shuffled cycle.
+      }
+      out << "OK difficulty " << i + 1 << ": 64 solved variants, " << tasks.size() << " task types in random order" << Qt::endl;
     }
     return 0;
 }

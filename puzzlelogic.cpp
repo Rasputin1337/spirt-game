@@ -5,6 +5,7 @@
 #include <QRandomGenerator>
 #include <algorithm>
 #include <random>
+#include <numeric>
 
 namespace {
 Level makeLevel(const QString &name, const QString &group, const QString &description,
@@ -56,17 +57,51 @@ bool canFinish(PuzzleLogic &logic, QSet<quint32> &visited, QVector<int> &path)
 }
 }
 
+namespace {
+const QVector<Level> &taskPool(int difficulty)
+{
+    static const QVector<QVector<Level>> pools = {
+      {
+        makeLevel("Сначала соседи", "Простой", "Убери все плитки вокруг жёлтой, затем её.",
+                  {". . .", ". D .", ". . ."}),
+        makeLevel("Сначала я", "Простой", "Закрой жёлтую раньше соседей.",
+                  {". . .", ". U .", ". . ."}),
+        makeLevel("По порядку", "Простой", "Закрой числа по порядку: 1, 2, 3.",
+                  {"1 . .", ". 2 .", ". . 3"}),
+        makeLevel("Ключ и замок", "Простой", "Сначала ключ, затем замок. Остальные — в любом порядке.",
+                  {"K . .", ". L .", ". . ."})
+      },
+      {
+        makeLevel("Две жёлтые", "Средний", "«Сначала я» раньше соседей, «Сначала соседи» — после них.",
+                  {"U . . .", ". . . .", ". . . .", ". . D S"}),
+        makeLevel("Ключ и числа", "Средний", "Ключ перед замком. Числа по порядку. Звезда последняя.",
+                  {"K . 1 .", ". L . .", "2 . . .", ". . . S"}),
+        makeLevel("Оставь соседей", "Средний", "Оставь розовой ровно указанное число соседей.",
+                  {". . . .", ". E2 . .", ". . . .", ". . . S"}),
+        makeLevel("Жёлтая и ключ", "Средний", "Жёлтая открывает соседей. Ключ открывает замок.",
+                  {"U K . .", ". . . .", ". . L .", ". . . S"})
+      },
+      {
+        makeLevel("Жёлтые узлы", "Сложный", "Жёлтые задают порядок. Розовым оставь нужное число соседей.",
+                  {"U . . E2", ". D . .", "E1 . . .", ". . . S"}),
+        makeLevel("Ключевой порядок", "Сложный", "Ключ, два замка и числа. Сохрани соседей розовых плиток.",
+                  {"K L E2 .", "1 . . 2", ". E1 . L", ". . 3 S"}),
+        makeLevel("Точный расчёт", "Сложный", "Четыре розовые плитки делят соседей. Планируй, кого оставить.",
+                  {". E1 . .", "E2 . E2 .", ". E1 . .", ". . . S"}),
+        makeLevel("Переплетение", "Сложный", "Все условия вместе. Ключ, порядок, жёлтые и точное число соседей.",
+                  {"U . 1 E2", ". K . L", "2 . E1 .", ". D . S"})
+      }
+    };
+    return pools[difficulty];
+}
+}
+
 const QVector<Level> &PuzzleLogic::levels()
 {
     static const QVector<Level> result = {
-        makeLevel("Жёлтые узлы", "Сложные", "Жёлтые задают порядок. Розовые требуют точного числа соседей.",
-                  {"U . . E2", ". D . .", "E1 . . .", ". . . S"}),
-        makeLevel("Ключевой порядок", "Сложные", "Ключ перед замками. Числа по порядку. Не потеряй нужных соседей.",
-                  {"K L E2 .", "1 . . 2", ". E1 . L", ". . 3 S"}),
-        makeLevel("Точный расчёт", "Очень сложные", "Четыре розовые плитки делят соседей. Планируй, кого оставить.",
-                  {". E1 . .", "E2 . E2 .", ". E1 . .", ". . . S"}),
-        makeLevel("Переплетение", "Очень сложные", "Все условия вместе. Ключ, порядок, жёлтые и точное число соседей.",
-                  {"U . 1 E2", ". K . L", "2 . E1 .", ". D . S"})
+        {"Простой", "", "9 плиток · одно правило за раз", 3, {}},
+        {"Средний", "", "16 плиток · сочетания двух-трёх правил", 4, {}},
+        {"Сложный", "", "16 плиток · несколько зависимостей и точный расчёт", 4, {}}
     };
     return result;
 }
@@ -80,11 +115,20 @@ bool PuzzleLogic::start(int levelIndex, quint32 seed)
 {
     if (levelIndex < 0 || levelIndex >= levels().size()) return false;
     std::mt19937 generator(seed);
+    auto remaining = m_remainingTasks[levelIndex];
+    if (remaining.isEmpty()) {
+        remaining.resize(taskPool(levelIndex).size());
+        std::iota(remaining.begin(), remaining.end(), 0);
+        std::shuffle(remaining.begin(), remaining.end(), generator);
+        if (remaining.last() == m_lastTask[levelIndex])
+            std::swap(remaining.first(), remaining.last());
+    }
+    const int taskIndex = remaining.last();
     // Generate a legal complete ordering first, then derive the exact-neighbor
     // counts from that ordering. Replaying it verifies the real rules as well.
     for (int attempt = 0; attempt < 256; ++attempt) {
         PuzzleLogic candidate;
-        candidate.m_level = levels()[levelIndex];
+        candidate.m_level = taskPool(levelIndex)[taskIndex];
         std::shuffle(candidate.m_level.tiles.begin(), candidate.m_level.tiles.end(), generator);
         Level generated = candidate.m_level;
         for (Tile &tile : candidate.m_level.tiles)
@@ -121,6 +165,9 @@ bool PuzzleLogic::start(int levelIndex, quint32 seed)
                 && generated.tiles[i].value == m_initial.tiles[i].value;
         if (same) continue;
         m_levelIndex = levelIndex;
+        remaining.removeLast();
+        m_remainingTasks[levelIndex] = remaining;
+        m_lastTask[levelIndex] = taskIndex;
         m_initial = generated;
         restart();
         return true;
