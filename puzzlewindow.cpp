@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -30,7 +31,8 @@ QString background(const Tile &tile)
 PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
 {
     setWindowTitle("Spirt Game · Головоломки");
-    resize(800, 720);
+    resize(940, 800);
+    setMinimumSize(820, 780);
     setStyleSheet("QMainWindow, QWidget { background:#151922; color:#f6f7fb; }"
                   "QPushButton { background:#293142; color:#fff; border:2px solid #536078;"
                   " border-radius:12px; padding:9px; font-size:16px; }"
@@ -84,6 +86,9 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     connect(back, &QPushButton::clicked, this, &PuzzleWindow::showMenu);
     title = new QLabel(gamePage);
     title->setObjectName("heading");
+    title->setStyleSheet("font-size:22px; font-weight:700;");
+    title->setWordWrap(true);
+    title->setFixedHeight(64);
     top->addWidget(back);
     top->addWidget(title, 1);
     auto *restart = new QPushButton("Заново", gamePage);
@@ -97,6 +102,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     gameLayout->addLayout(top);
     description = new QLabel(gamePage);
     description->setWordWrap(true);
+    description->setFixedHeight(62);
     description->setStyleSheet("font-size:17px;");
     gameLayout->addWidget(description);
     stats = new QLabel(gamePage);
@@ -104,12 +110,28 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
     message = new QLabel(gamePage);
     message->setObjectName("message");
     message->setWordWrap(true);
+    message->setFixedHeight(68);
     gameLayout->addWidget(message);
     auto *field = new QWidget(gamePage);
     board = new QGridLayout(field);
-    board->setSpacing(10);
+    board->setSpacing(12);
+    board->setAlignment(Qt::AlignCenter);
     gameLayout->addWidget(field, 1);
     auto *bottom = new QHBoxLayout;
+    auto *rules = new QPushButton("Правила", gamePage);
+    connect(rules, &QPushButton::clicked, this, [this] {
+        QMessageBox::information(this, "Как играть",
+            "Цель — закрыть все плитки. Закрытая клетка остаётся пустой и не сдвигает остальные.\n\n"
+            "Соседи — все клетки рядом, в том числе по диагонали. В центре их 8, на краю 5, в углу 3.\n\n"
+            "Сначала соседи: закрой все соседние плитки, затем эту жёлтую.\n"
+            "Сначала я: жёлтая блокирует соседей, пока ты не закроешь её.\n"
+            "По порядку: закрой все меньшие номера перед большим.\n"
+            "Ключ: открывает замки уровня.\n"
+            "Соседей: N: у розовой плитки должно остаться ровно N открытых соседей.\n"
+            "Последняя: звезда закрывается после всех остальных.\n\n"
+            "Ошибочный клик не меняет поле. Если зашёл в тупик — отмени ход или начни заново.");
+    });
+    bottom->addWidget(rules);
     auto *hint = new QPushButton("Подсказка", gamePage);
     connect(hint, &QPushButton::clicked, this, [this] { message->setText(logic.hint()); });
     input = new QLineEdit(gamePage);
@@ -128,10 +150,9 @@ PuzzleWindow::PuzzleWindow(QWidget *parent) : QMainWindow(parent)
 void PuzzleWindow::refreshProgress()
 {
     for (int i = 0; i < levelButtons.size(); ++i)
-        levelButtons[i]->setText(QString("%1  %2. %3  ·  %4")
+        levelButtons[i]->setText(QString("%1  %2. %3")
             .arg(progress.isComplete(i + 1) ? "✓" : "○")
-            .arg(i + 1).arg(PuzzleLogic::levels()[i].name)
-            .arg(PuzzleLogic::levels()[i].description));
+            .arg(i + 1).arg(PuzzleLogic::levels()[i].name));
 }
 
 void PuzzleWindow::showMenu()
@@ -145,31 +166,40 @@ void PuzzleWindow::startLevel(int index)
     if (!logic.start(index)) return;
     title->setText(QString("%1. %2").arg(index + 1).arg(logic.level().name));
     description->setText(logic.level().description);
-    message->setText("Нажми на плитку. Цвет и знак показывают её правило.");
-    pages->setCurrentWidget(gamePage);
-    redraw();
-}
-
-void PuzzleWindow::redraw()
-{
+    message->setText("Соседи — все клетки вокруг, включая диагональные. Подробности — в кнопке «Правила».");
     while (auto *item = board->takeAt(0)) {
         delete item->widget();
         delete item;
     }
     const Level &level = logic.level();
     for (int i = 0; i < level.tiles.size(); ++i) {
+        auto *button = new QPushButton(board->parentWidget());
+        button->setObjectName(QString("tile_%1").arg(i));
+        button->setFixedSize(126, 96);
+        board->addWidget(button, i / level.columns, i % level.columns);
+        connect(button, &QPushButton::clicked, this, [this, i] { clickTile(i); });
+    }
+    pages->setCurrentWidget(gamePage);
+    redraw();
+}
+
+void PuzzleWindow::redraw()
+{
+    const Level &level = logic.level();
+    for (int i = 0; i < level.tiles.size(); ++i) {
         const Tile &tile = level.tiles[i];
-        auto *button = new QPushButton(PuzzleLogic::label(tile), board->parentWidget());
-        button->setMinimumSize(76, 76);
-        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        auto *button = qobject_cast<QPushButton *>(board->itemAtPosition(i / level.columns, i % level.columns)->widget());
+        button->setText(tile.closed ? QString() : PuzzleLogic::label(tile));
+        button->setEnabled(!tile.closed);
         button->setAccessibleName(QString("Ряд %1, столбец %2: %3")
             .arg(i / level.columns + 1).arg(i % level.columns + 1)
             .arg(PuzzleLogic::ruleName(tile)));
         button->setToolTip(PuzzleLogic::ruleName(tile));
-        button->setStyleSheet(QString("font-size:30px; font-weight:700; background:%1;").arg(background(tile)));
-        button->setVisible(!tile.closed);
-        board->addWidget(button, i / level.columns, i % level.columns);
-        connect(button, &QPushButton::clicked, this, [this, i] { clickTile(i); });
+        button->setStyleSheet(tile.closed
+            ? "QPushButton { background:#1b2230; border:1px dashed #354055; }"
+            : QString("QPushButton { font-size:16px; font-weight:700; color:%1; background:%2; border:2px solid #536078; }"
+                      "QPushButton:hover, QPushButton:focus { border:2px solid white; }")
+                .arg(tile.rule == Rule::Normal ? "#ffffff" : "#101622", background(tile)));
     }
     stats->setText(QString("Закрыто: %1/%2   ·   Ходы: %3")
         .arg(logic.cleared()).arg(level.tiles.size()).arg(logic.moves()));

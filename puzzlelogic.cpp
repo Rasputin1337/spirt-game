@@ -56,23 +56,23 @@ const QVector<Level> &PuzzleLogic::levels()
     static const QVector<Level> result = {
         makeLevel("Знакомство", "Лёгкие", "Убери обычные плитки. Звезда закрывается последней.",
                   {". . .", ". S .", ". . ."}),
-        makeLevel("Освободи жёлтую", "Лёгкие", "↓ закрывается после всех соседей.",
+        makeLevel("Освободи жёлтую", "Лёгкие", "Сначала закрой все 8 плиток вокруг жёлтой, включая угловые. Затем закрой её.",
                   {". . .", ". D .", ". . ."}),
-        makeLevel("Начни с жёлтой", "Лёгкие", "↑ закрывается раньше соседей.",
+        makeLevel("Начни с жёлтой", "Лёгкие", "Сначала закрой жёлтую. Она блокирует все плитки вокруг себя, включая угловые.",
                   {". . .", ". U .", ". . ."}),
         makeLevel("По порядку", "Средние", "Числа закрываются по возрастанию.",
                   {". 2 .", "1 . 3", ". . S"}),
         makeLevel("Найди ключ", "Средние", "Ключ открывает замок. Звезда последняя.",
                   {". L .", "K . .", ". . S"}),
-        makeLevel("Две жёлтые", "Средние", "↑ освобождает соседей; ↓ ждёт соседей.",
+        makeLevel("Две жёлтые", "Средние", "«Сначала я» открывает доступ к соседям. «Сначала соседи» ждёт их закрытия.",
                   {"U . . .", ". . . .", ". . . .", ". . . D"}),
-        makeLevel("Оставь двоих", "Сложные", "Кнопка ② требует ровно двух открытых соседей.",
+        makeLevel("Оставь двоих", "Сложные", "У розовой плитки должно остаться ровно 2 открытых соседа. Диагонали тоже считаются.",
                   {". . . .", ". E2 . .", ". . . .", ". . . S"}),
-        makeLevel("Ключ под условием", "Сложные", "Сначала ↑, затем ключ и замок.",
+        makeLevel("Ключ под условием", "Сложные", "Закрой «Сначала я», затем ключ и замок.",
                   {"U K . .", ". . . .", ". . L .", ". . . S"}),
         makeLevel("Цепочка условий", "Сложные", "Сочетай порядок, соседей и точное число.",
-                  {"1 . . .", ". D . 2", ". . E1 .", ". . . S"}),
-        makeLevel("Общий сосед", "Экспертные", "Обе ② зависят от соседних клеток.",
+                  {"1 . . S", ". D . 2", ". . . .", "E1 . . ."}),
+        makeLevel("Общий сосед", "Экспертные", "У каждой розовой плитки должно остаться ровно 2 соседа, включая диагональные.",
                   {". . . .", ". E2 . .", ". . E2 .", ". . . S"}),
         makeLevel("Два замка", "Экспертные", "Закрой ключ раньше обоих замков.",
                   {"U . L .", ". . . .", ". K . .", ". . L D"}),
@@ -95,10 +95,15 @@ QVector<int> PuzzleLogic::neighbors(int index) const
 {
     QVector<int> result;
     const int c = m_level.columns, n = m_level.tiles.size();
-    if (index % c) result.append(index - 1);
-    if (index % c < c - 1) result.append(index + 1);
-    if (index >= c) result.append(index - c);
-    if (index + c < n) result.append(index + c);
+    const int row = index / c, column = index % c;
+    for (int dr = -1; dr <= 1; ++dr) {
+        for (int dc = -1; dc <= 1; ++dc) {
+            if (dr == 0 && dc == 0) continue;
+            const int r = row + dr, col = column + dc;
+            if (r >= 0 && col >= 0 && col < c && r * c + col < n)
+                result.append(r * c + col);
+        }
+    }
     return result;
 }
 
@@ -110,10 +115,11 @@ QString PuzzleLogic::reason(int index) const
     if (solved()) return "Уровень уже пройден";
     for (int neighbor : neighbors(index))
         if (!m_level.tiles[neighbor].closed && m_level.tiles[neighbor].rule == Rule::MeFirst)
-            return "Сначала закрой соседнюю жёлтую ↑";
+            return "Эту клетку блокирует жёлтая «Сначала я». Закрой жёлтую первой — диагонали тоже считаются.";
     if (tile.rule == Rule::NeighborsFirst) {
-        for (int neighbor : neighbors(index))
-            if (!m_level.tiles[neighbor].closed) return "Сначала закрой всех соседей ↓";
+        int remaining = 0;
+        for (int neighbor : neighbors(index)) remaining += !m_level.tiles[neighbor].closed;
+        if (remaining) return QString("Сначала закрой плитки вокруг этой жёлтой, включая угловые. Осталось: %1.").arg(remaining);
     }
     if (tile.rule == Rule::Number) {
         for (const Tile &other : m_level.tiles)
@@ -180,13 +186,13 @@ QString PuzzleLogic::hint() const
 QString PuzzleLogic::label(const Tile &tile)
 {
     switch (tile.rule) {
-    case Rule::NeighborsFirst: return "↓";
-    case Rule::MeFirst: return "↑";
-    case Rule::Number: return QString::number(tile.value);
-    case Rule::Key: return "⚷";
-    case Rule::Lock: return "▣";
-    case Rule::Exact: return QString("%1").arg(tile.value);
-    case Rule::Star: return "★";
+    case Rule::NeighborsFirst: return "Сначала\nсоседи";
+    case Rule::MeFirst: return "Сначала\nя";
+    case Rule::Number: return QString("По порядку\n%1").arg(tile.value);
+    case Rule::Key: return "Ключ";
+    case Rule::Lock: return "Замок";
+    case Rule::Exact: return QString("Соседей: %1").arg(tile.value);
+    case Rule::Star: return "★\nПоследняя";
     default: return "•";
     }
 }
