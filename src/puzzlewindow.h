@@ -53,6 +53,7 @@ private:
     QTimer *timer;
     QElapsedTimer clock;
     qint64 previousElapsed = 0;
+    qint64 penaltyMs = 0;
     bool clockStarted = false;
     int highlightedTile = -1;
     bool changingBoard = false;

@@ -9,6 +9,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <algorithm>
+#include <cmath>
 
 QString ProgressStore::path() const
 {
@@ -34,14 +35,16 @@ bool ProgressStore::load(QString *error)
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
     const QJsonObject root = doc.object();
+    const double versionRaw = root.value("version").toDouble();
+    const int version = int(versionRaw);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject()
-        || !root.value("version").isDouble()
-        || (root.value("version").toDouble() != 1 && root.value("version").toDouble() != 2)
+        || !root.value("version").isDouble() || versionRaw != version
+        || (version != 1 && version != 2 && version != 3)
         || !root.value("completed").isArray()) {
         return fail("Файл профиля повреждён или имеет неизвестную версию. Исходный файл сохранён.");
     }
     QString parsedName = "Гость";
-    if (root.value("version").toInt() == 2) {
+    if (version >= 2) {
         if (!root.value("playerName").isString()) return fail("В файле профиля отсутствует имя игрока.");
         parsedName = root.value("playerName").toString();
         if (!ProfileCommands::validateName(parsedName).isEmpty()) return fail("В файле профиля недопустимое имя игрока.");
@@ -54,8 +57,35 @@ bool ProgressStore::load(QString *error)
         }
         parsed.insert(value.toInt());
     }
+    QHash<int, QVector<ProfileRecord>> parsedRecords;
+    if (root.contains("records")) {
+        const QJsonObject records = root.value("records").toObject();
+        if (!root.value("records").isObject() || records.size() > 3) return fail("Файл профиля повреждён: неверный блок рекордов.");
+        for (auto it = records.begin(); it != records.end(); ++it) {
+            bool keyOk = false;
+            const int level = it.key().toInt(&keyOk);
+            if (!keyOk || level < 1 || level > 3 || !it.value().isArray())
+                return fail("Файл профиля повреждён: неверный блок рекордов.");
+            QVector<ProfileRecord> entries;
+            for (const QJsonValue &entry : it.value().toArray()) {
+                const QJsonObject object = entry.toObject();
+                if (!entry.isObject() || !object.value("name").isString()
+                    || !object.value("ms").isDouble()
+                    || !ProfileCommands::validateName(object.value("name").toString()).isEmpty()
+                    || object.value("ms").toDouble() < 1
+                    || object.value("ms").toDouble() != std::floor(object.value("ms").toDouble())
+                    || entries.size() >= 10) {
+                    return fail("Файл профиля повреждён: неверная запись рекорда.");
+                }
+                entries.append({object.value("name").toString(), qint64(object.value("ms").toDouble())});
+            }
+            std::sort(entries.begin(), entries.end(), [](const ProfileRecord &a, const ProfileRecord &b) { return a.ms < b.ms; });
+            parsedRecords.insert(level, entries);
+        }
+    }
     completed = parsed;
     name = parsedName;
+    recordTimes = parsedRecords;
     writable = true;
     return true;
 }
@@ -81,7 +111,14 @@ bool ProgressStore::save(QString *error) const
     std::sort(sorted.begin(), sorted.end());
     QJsonArray numbers;
     for (int level : sorted) numbers.append(level);
-    QJsonObject object{{"version", 2}, {"playerName", name}, {"completed", numbers}};
+    QJsonObject records;
+    for (auto it = recordTimes.cbegin(); it != recordTimes.cend(); ++it) {
+        QJsonArray times;
+        for (const ProfileRecord &record : it.value())
+            times.append(QJsonObject{{"name", record.name}, {"ms", double(record.ms)}});
+        records.insert(QString::number(it.key()), times);
+    }
+    QJsonObject object{{"version", 3}, {"playerName", name}, {"completed", numbers}, {"records", records}};
     const QByteArray data = QJsonDocument(object).toJson();
     if (file.write(data) != data.size() || !file.commit()) {
         if (error) *error = "Не удалось сохранить прогресс: " + file.errorString();
@@ -114,5 +151,29 @@ bool ProgressStore::setPlayerName(const QString &value, QString *error)
     name = value;
     if (save(error)) return true;
     name = previous;
+    return false;
+}
+
+bool ProgressStore::addRecord(int level, qint64 ms, QString *error)
+{
+    if (error) error->clear();
+    if (level < 1 || level > 3) {
+        if (error) *error = "Неизвестная сложность.";
+        return false;
+    }
+    if (ms < 1) {
+        if (error) *error = "Время рекорда должно быть положительным.";
+        return false;
+    }
+    if (!writable) return save(error);
+    const QVector<ProfileRecord> previous = recordTimes.value(level);
+    QVector<ProfileRecord> updated = previous;
+    updated.append({name, ms});
+    std::sort(updated.begin(), updated.end(), [](const ProfileRecord &a, const ProfileRecord &b) { return a.ms < b.ms; });
+    if (updated.size() > 10) updated.resize(10);
+    recordTimes.insert(level, updated);
+    if (save(error)) return true;
+    if (previous.isEmpty()) recordTimes.remove(level);
+    else recordTimes.insert(level, previous);
     return false;
 }

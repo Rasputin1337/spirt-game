@@ -40,7 +40,9 @@ int main(int argc, char **argv)
         if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(bytes) != bytes.size()) return 8;
         file.close();
         if (restored.load(&error) || error.isEmpty() || restored.isWritable()
-            || restored.playerName() != "Алексей Смирнов" || !restored.isComplete(2)) return 9;
+            || restored.playerName() != "Алексей Смирнов" || !restored.isComplete(2)) {
+            return 9;
+        }
     }
     // Read a legacy profile, then upgrade it without losing progress.
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return 10;
@@ -52,8 +54,35 @@ int main(int argc, char **argv)
     if (!file.open(QIODevice::ReadOnly)) return 12;
     const auto saved = QJsonDocument::fromJson(file.readAll()).object();
     file.close();
-    if (saved.value("version").toInt() != 2 || saved.value("playerName").toString() != "Анна") return 13;
+    if (saved.value("version").toInt() != 3 || saved.value("playerName").toString() != "Анна") return 13;
     if (restored.setPlayerName("!", &error) || restored.playerName() != "Анна") return 14;
+    // Top-10 records: ordering, truncation, re-reading and validation of stored data.
+    if (restored.addRecord(0, 1000, &error) || restored.addRecord(4, 1000, &error)
+        || restored.addRecord(1, 0, &error) || restored.addRecord(1, -5, &error)) return 17;
+    for (int i = 12; i >= 1; --i)
+        if (!restored.addRecord(1, qint64(i) * 1000, &error)) return 18;
+    QVector<ProfileRecord> top = restored.records(1);
+    if (top.size() != 10 || top.front().ms != 1000 || top.back().ms != 10000) return 19;
+    if (top.front().name != "Анна" || top[9].name != "Анна") return 20;
+    if (!restored.records(2).isEmpty() || !restored.records(3).isEmpty()) return 21;
+    ProgressStore withRecords(filePath);
+    if (!withRecords.load(&error)) return 22;
+    top = withRecords.records(1);
+    if (top.size() != 10 || top.front().ms != 1000 || top.front().name != "Анна") return 23;
+    if (!withRecords.addRecord(2, 500, &error) || withRecords.records(2).size() != 1) return 24;
+    const QList<QByteArray> badRecords{
+        "{\"version\":3,\"playerName\":\"Анна\",\"completed\":[],\"records\":{\"x\":[]}}",
+        "{\"version\":3,\"playerName\":\"Анна\",\"completed\":[],\"records\":{\"4\":[]}}",
+        "{\"version\":3,\"playerName\":\"Анна\",\"completed\":[],\"records\":{\"1\":17}}",
+        "{\"version\":3,\"playerName\":\"Анна\",\"completed\":[],\"records\":{\"1\":[{\"ms\":100}]}}",
+        "{\"version\":3,\"playerName\":\"Анна\",\"completed\":[],\"records\":{\"1\":[{\"name\":\"<b>\"}]}",
+        "{\"version\":3,\"playerName\":\"Анна\",\"completed\":[],\"records\":{\"1\":[{\"name\":\"a\",\"ms\":0}]}}",
+        "{\"version\":3,\"playerName\":\"Анна\",\"completed\":[],\"records\":\"no\"}"};
+    for (const QByteArray &bytes : badRecords) {
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(bytes) != bytes.size()) return 25;
+        file.close();
+        if (withRecords.load(&error) || error.isEmpty()) return 26;
+    }
     // A regular file in place of the parent directory forces a write error.
     const QString blockedParent = directory.path() + "/blocker";
     QFile blocker(blockedParent);

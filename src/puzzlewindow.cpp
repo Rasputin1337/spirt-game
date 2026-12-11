@@ -146,6 +146,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
     updateClock();
     message = new QLabel(gamePage);
     message->setObjectName("message");
+    message->setTextFormat(Qt::RichText);
     message->setWordWrap(true);
     message->setFixedHeight(48);
     message->setStyleSheet("font-size:14px; color:#f4d18c;");
@@ -175,6 +176,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
             "Розовая: «Нужно» — требуемое число открытых соседей, «Рядом» — сколько их сейчас.\n"
             "Последняя: звезда закрывается после всех остальных.\n\n"
             "Игра не разрешит ход, после которого решения не останется. Поле при отказе не меняется.\n"
+            "На сложном уровне запрещённый ход добавляет 5 секунд штрафа к времени.\n"
             "Наведи курсор на плитку: её соседи будут выделены. Время останавливается после победы.");
     });
     bottom->addWidget(rules);
@@ -216,8 +218,14 @@ void PuzzleWindow::refreshProgress()
 {
     int completed = 0;
     for (int i = 1; i <= 3; ++i) completed += progress.isComplete(i);
-    playerSummary->setText(QString("Игрок: %1 · Решены задачи на %2 из 3 сложностей")
-        .arg(progress.playerName()).arg(completed));
+    QStringList bestTimes;
+    const QVector<Level> &allLevels = PuzzleLogic::levels();
+    for (int i = 1; i <= 3; ++i) {
+        const QString groupName = allLevels.value((i - 1) * 7).group;
+        bestTimes << groupName + ": " + ProfileDialog::bestTimeLine(progress, i);
+    }
+    playerSummary->setText(QString("Игрок: %1 · Решены задачи на %2 из 3 сложностей\nЛучшие времена — %3")
+        .arg(progress.playerName()).arg(completed).arg(bestTimes.join("  ·  ")));
     if (progress.isWritable()) storageWarning->clear();
     for (int i = 0; i < levelButtons.size(); ++i)
         levelButtons[i]->setText(PuzzleLogic::levels()[i].name
@@ -272,7 +280,17 @@ void PuzzleWindow::startLevel(int index)
         }
     }
     description->setText(rules.join("  ·  "));
-    message->setText("Прочитай условия. Таймер начнётся с первого нажатия на клетку. Соседи — включая диагонали.");
+    const QVector<ProfileRecord> bestRecords = progress.records(index + 1);
+    if (logic.level().group == "Сложный") {
+        message->setText(QString::fromUtf8("Прочитай условия. Таймер начнётся с первого нажатия на клетку."
+                                           " На сложном уровне за запрещённый ход — <b style=\"color:#eac477;\">+5 секунд</b> штрафа."));
+    } else if (bestRecords.isEmpty()) {
+        message->setText("Прочитай условия. Таймер начнётся с первого нажатия на клетку. Соседи — включая диагонали.");
+    } else {
+        message->setText(QString("Прочитай условия. Таймер начнётся с первого нажатия на клетку.%1")
+            .arg(QString::fromUtf8(" Твоё лучшее время здесь: <b style=\"color:#eac477;\">%1</b> — попробуй его побить!")
+                .arg(ProfileDialog::formatTime(bestRecords.front().ms))));
+    }
     highlightedTile = -1;
     buildBoard();
     pages->setCurrentWidget(gamePage);
@@ -368,13 +386,32 @@ void PuzzleWindow::clickTile(int index)
     clockStarted = true;
     resumeClock();
     const QString reason = logic.moveError(index);
-    if (!reason.isEmpty()) { message->setText(reason); return; }
+    if (!reason.isEmpty()) {
+        if (logic.level().group == "Сложный") {
+            penaltyMs += 5000;
+            message->setText(reason + " <b style=\"color:#eac477;\">Штраф: +5 сек к времени.</b>");
+            updateClock();
+        } else message->setText(reason);
+        return;
+    }
     logic.activate(index);
     if (logic.solved()) {
         pauseClock();
         QString error;
-        if (progress.complete(logic.levelIndex() + 1, &error))
-            message->setText("Решено! Нажми «Следующая задачка» — сложность сохранится.");
+        QString recordNote;
+        const int before = progress.records(logic.levelIndex() + 1).size();
+        const bool saved = progress.complete(logic.levelIndex() + 1, &error);
+        if (!progress.addRecord(logic.levelIndex() + 1, qMax<qint64>(1, elapsedMs()), &error)) {
+            message->setText("Задачка решена, но результат не сохранён. " + error);
+            refreshProgress();
+            redraw();
+            return;
+        }
+        const QVector<ProfileRecord> records = progress.records(logic.levelIndex() + 1);
+        if (records.size() > before)
+            recordNote = QString(" Новый личный рекорд: место %1 из %2.").arg(records.size()).arg(records.size());
+        if (saved || records.size() > before)
+            message->setText("Решено!" + recordNote + " Нажми «Следующая задачка» — сложность сохранится.");
         else message->setText("Задачка решена, но результат не сохранён. " + error);
         refreshProgress();
     } else message->setText("Верный ход. Продолжай или открой подсказку.");
@@ -383,7 +420,7 @@ void PuzzleWindow::clickTile(int index)
 
 qint64 PuzzleWindow::elapsedMs() const
 {
-    return previousElapsed + (timer && timer->isActive() ? clock.elapsed() : 0);
+    return previousElapsed + penaltyMs + (timer && timer->isActive() ? clock.elapsed() : 0);
 }
 
 void PuzzleWindow::updateClock()
@@ -411,6 +448,7 @@ void PuzzleWindow::resetClock()
 {
     timer->stop();
     previousElapsed = 0;
+    penaltyMs = 0;
     clockStarted = false;
     updateClock();
 }

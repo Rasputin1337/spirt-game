@@ -5,32 +5,29 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets)
 
 qt_standard_project_setup()
 
-qt_add_executable(spirt-game
-    WIN32 MACOSX_BUNDLE
-    main.cpp
-    mainwindow.cpp
-    mainwindow.h
-    homewidget.h homewidget.cpp
-    colortab.h colortab.cpp
-    gamelogic.h gamelogic.cpp
-    gamestate.h gamestate.cpp
-    scoremanager.h scoremanager.cpp
-    puzzlelogic.h puzzlelogic.cpp
-    puzzlewindow.h puzzlewindow.cpp
-    progressstore.h progressstore.cpp
-    profilecommands.h profilecommands.cpp
-    profiledialog.h profiledialog.cpp
+# Общий код игры: логика, окна, хранилище прогресса.
+add_library(game_core STATIC
+    src/puzzlelogic.cpp
+    src/puzzlewindow.cpp
+    src/profiledialog.cpp
+    src/progressstore.cpp
+    src/profilecommands.cpp
+    src/gamelogic.cpp
+    src/gamestate.cpp
+    src/colortab.cpp
+    src/homewidget.cpp
+    src/mainwindow.cpp
+    src/scoremanager.cpp
 )
+target_include_directories(game_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(game_core PUBLIC Qt::Core Qt::Gui Qt::Widgets)
 
-target_link_libraries(spirt-game
-    PRIVATE
-        Qt::Core
-        Qt::Widgets
-)
+qt_add_executable(spirt-game WIN32 MACOSX_BUNDLE src/main.cpp)
+target_link_libraries(spirt-game PRIVATE game_core)
 
 install(TARGETS spirt-game
     BUNDLE  DESTINATION .
@@ -47,19 +44,30 @@ install(SCRIPT ${deploy_script})
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(puzzlelogic_test puzzlelogic_test.cpp puzzlelogic.cpp puzzlelogic.h)
-    target_link_libraries(puzzlelogic_test PRIVATE Qt::Core)
-    add_test(NAME puzzle_levels_solvable COMMAND puzzlelogic_test)
-    add_executable(progressstore_test progressstore_test.cpp progressstore.cpp progressstore.h profilecommands.cpp)
-    target_link_libraries(progressstore_test PRIVATE Qt::Core)
-    add_test(NAME puzzle_progress_roundtrip COMMAND progressstore_test)
-    add_executable(puzzlewindow_test puzzlewindow_test.cpp puzzlewindow.cpp puzzlewindow.h puzzlelogic.cpp progressstore.cpp profiledialog.cpp profiledialog.h profilecommands.cpp)
-    target_link_libraries(puzzlewindow_test PRIVATE Qt::Widgets)
-    add_test(NAME puzzle_grid_stays_fixed COMMAND puzzlewindow_test -platform offscreen)
-    add_executable(puzzlesafety_test puzzlesafety_test.cpp puzzlelogic.cpp puzzlelogic.h)
-    target_link_libraries(puzzlesafety_test PRIVATE Qt::Core)
-    add_test(NAME puzzle_moves_preserve_solution COMMAND puzzlesafety_test)
-    add_executable(profilecommands_test profilecommands_test.cpp profilecommands.cpp profilecommands.h)
-    target_link_libraries(profilecommands_test PRIVATE Qt::Core)
-    add_test(NAME profile_commands_validation COMMAND profilecommands_test)
+    set(TEST_SOURCES
+        puzzlelogic_test
+        puzzlesafety_test
+        puzzlewindow_test
+        progressstore_test
+        progressrecords_test
+        profilecommands_test
+        gamestate_test
+        gamelogic_test
+    )
+    set(TEST_NAMES
+        puzzle_levels_solvable
+        puzzle_moves_preserve_solution
+        puzzle_grid_stays_fixed
+        puzzle_progress_roundtrip
+        puzzle_records_top10
+        profile_commands_validation
+        game_state_validation
+        game_logic_flow
+    )
+    foreach(test_source test_name IN ZIP_LISTS TEST_SOURCES TEST_NAMES)
+        add_executable(${test_source} tests/${test_source}.cpp)
+        target_link_libraries(${test_source} PRIVATE game_core)
+        add_test(NAME ${test_name} COMMAND ${test_source})
+    endforeach()
+    set_tests_properties(puzzle_grid_stays_fixed PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endif()

@@ -1,7 +1,15 @@
 #pragma once
+#include <QHash>
 #include <QSet>
 #include <QString>
+#include <QtTypes>
+#include <QVector>
 #include <utility>
+
+struct ProfileRecord {
+    QString name;
+    qint64 ms = 0;
+};
 
 class ProgressStore {
 public:
@@ -13,9 +21,12 @@ public:
     bool setPlayerName(const QString &value, QString *error);
     bool isWritable() const { return writable; }
     QString path() const;
+    QVector<ProfileRecord> records(int level) const { return recordTimes.value(level); }
+    bool addRecord(int level, qint64 ms, QString *error);
 private:
     bool save(QString *error) const;
     QSet<int> completed;
+    QHash<int, QVector<ProfileRecord>> recordTimes;
     QString filePath;
     QString name = "Гость";
     bool writable = true;

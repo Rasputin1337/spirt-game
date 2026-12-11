@@ -103,6 +103,11 @@ static int runChecks(int argc, char **argv)
     QApplication::processEvents();
     waitForTick();
     if (!timer->isActive() || timeLabel->text() == "Время 0:00.0") return 23;
+    if (!timeLabel->text().startsWith("Время 0:05")) return 54;
+    for (auto *cell : cells)
+        if (cell->text().contains("Последняя")) cell->click();
+    QApplication::processEvents();
+    if (!timeLabel->text().startsWith("Время 0:10")) return 55;
     profile = openProfile();
     if (!profile || timer->isActive()) return 47;
     const QString pausedTime = timeLabel->text();
@@ -182,6 +187,13 @@ static int runChecks(int argc, char **argv)
     const QString finishTime = timeLabel->text();
     waitForTick();
     if (timeLabel->text() != finishTime) return 27;
+    if (!window.findChild<QLabel *>("message")->text().contains("Новый личный рекорд: место 1 из 1")) return 37;
+    profile = openProfile();
+    if (!profile) return 51;
+    if (!profile->findChild<QLabel *>("profileProgress")->text().contains("Топ-10 по времени:")) return 52;
+    if (!profile->findChild<QLabel *>("profileProgress")->text().contains("1. Тестовый игрок")) return 53;
+    profile->reject();
+    QApplication::processEvents();
     for (auto *button : window.findChildren<QPushButton *>())
         if (button->text() == "Отменить") button->click();
     if (!timer->isActive()) return 28;
