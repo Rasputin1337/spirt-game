@@ -11,6 +11,10 @@ struct ProfileRecord {
     qint64 ms = 0;
 };
 
+inline constexpr int kMinDifficulty = 1;
+inline constexpr int kMaxDifficulty = 3;
+inline constexpr int kMaxRecordCount = 10;
+
 class ProgressStore {
 public:
     explicit ProgressStore(QString filePath = {}) : filePath(std::move(filePath)) {}

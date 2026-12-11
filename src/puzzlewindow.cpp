@@ -17,6 +17,8 @@
 #include <algorithm>
 
 namespace {
+constexpr qint64 kHardLevelPenaltyMs = 5000;
+
 QString background(const Tile &tile)
 {
     switch (tile.rule) {
@@ -388,8 +390,9 @@ void PuzzleWindow::clickTile(int index)
     const QString reason = logic.moveError(index);
     if (!reason.isEmpty()) {
         if (logic.level().group == "Сложный") {
-            penaltyMs += 5000;
-            message->setText(reason + " <b style=\"color:#eac477;\">Штраф: +5 сек к времени.</b>");
+            penaltyMs += kHardLevelPenaltyMs;
+            message->setText(reason + QString(" <b style=\"color:#eac477;\">Штраф: +%1 сек к времени.</b>")
+                                                .arg(kHardLevelPenaltyMs / 1000));
             updateClock();
         } else message->setText(reason);
         return;

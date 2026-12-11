@@ -64,7 +64,7 @@ bool ProgressStore::load(QString *error)
         for (auto it = records.begin(); it != records.end(); ++it) {
             bool keyOk = false;
             const int level = it.key().toInt(&keyOk);
-            if (!keyOk || level < 1 || level > 3 || !it.value().isArray())
+            if (!keyOk || level < kMinDifficulty || level > kMaxDifficulty || !it.value().isArray())
                 return fail("Файл профиля повреждён: неверный блок рекордов.");
             QVector<ProfileRecord> entries;
             for (const QJsonValue &entry : it.value().toArray()) {
@@ -74,7 +74,7 @@ bool ProgressStore::load(QString *error)
                     || !ProfileCommands::validateName(object.value("name").toString()).isEmpty()
                     || object.value("ms").toDouble() < 1
                     || object.value("ms").toDouble() != std::floor(object.value("ms").toDouble())
-                    || entries.size() >= 10) {
+                    || entries.size() >= kMaxRecordCount) {
                     return fail("Файл профиля повреждён: неверная запись рекорда.");
                 }
                 entries.append({object.value("name").toString(), qint64(object.value("ms").toDouble())});
@@ -130,7 +130,7 @@ bool ProgressStore::save(QString *error) const
 bool ProgressStore::complete(int level, QString *error)
 {
     if (error) error->clear();
-    if (level < 1 || level > 3) {
+    if (level < kMinDifficulty || level > kMaxDifficulty) {
         if (error) *error = "Неизвестная сложность.";
         return false;
     }
@@ -157,7 +157,7 @@ bool ProgressStore::setPlayerName(const QString &value, QString *error)
 bool ProgressStore::addRecord(int level, qint64 ms, QString *error)
 {
     if (error) error->clear();
-    if (level < 1 || level > 3) {
+    if (level < kMinDifficulty || level > kMaxDifficulty) {
         if (error) *error = "Неизвестная сложность.";
         return false;
     }
@@ -170,7 +170,7 @@ bool ProgressStore::addRecord(int level, qint64 ms, QString *error)
     QVector<ProfileRecord> updated = previous;
     updated.append({name, ms});
     std::sort(updated.begin(), updated.end(), [](const ProfileRecord &a, const ProfileRecord &b) { return a.ms < b.ms; });
-    if (updated.size() > 10) updated.resize(10);
+    if (updated.size() > kMaxRecordCount) updated.resize(kMaxRecordCount);
     recordTimes.insert(level, updated);
     if (save(error)) return true;
     if (previous.isEmpty()) recordTimes.remove(level);
