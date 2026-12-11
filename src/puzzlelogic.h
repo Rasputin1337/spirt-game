@@ -4,12 +4,13 @@
 #include <QVector>
 #include <QHash>
 
-enum class Rule { Normal, NeighborsFirst, MeFirst, Number, Key, Lock, Exact, Star };
+enum class Rule { Normal, NeighborsFirst, MeFirst, Number, Key, Lock, Exact, Star, DoubleTap };
 
 struct Tile {
     Rule rule = Rule::Normal;
     int value = 0;
     bool closed = false;
+    bool primed = false;
 };
 
 struct Level {
@@ -32,6 +33,7 @@ public:
     int openNeighbors(int index) const;
     QVector<int> adjacentTiles(int index) const { return neighbors(index); }
     bool activate(int index);
+    bool prime(int index);
     bool solved() const;
     int cleared() const;
     int moves() const { return m_history.size(); }

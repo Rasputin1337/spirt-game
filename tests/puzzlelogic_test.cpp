@@ -86,5 +86,37 @@ int main(int argc, char **argv)
       }
       out << "OK difficulty " << i + 1 << ": 64 solved variants, " << tasks.size() << " task types in random order" << Qt::endl;
     }
+
+    // «Двойной клик»: логика закрывает как обычную плитку, prime() — отдельный ритуал.
+    PuzzleLogic doubleTap;
+    int doubleTapIndex = -1;
+    for (quint32 seed = 0; seed < 64 && doubleTapIndex < 0; ++seed) {
+        if (!doubleTap.start(1, seed)) return 30;
+        for (int j = 0; j < doubleTap.level().tiles.size(); ++j)
+            if (doubleTap.level().tiles[j].rule == Rule::DoubleTap) doubleTapIndex = j;
+    }
+    if (doubleTapIndex < 0) return 31;
+    if (doubleTap.prime(-1) || doubleTap.prime(doubleTap.level().tiles.size())) return 32;
+    for (int j = 0; j < doubleTap.level().tiles.size(); ++j)
+        if (doubleTap.level().tiles[j].rule != Rule::DoubleTap && doubleTap.prime(j)) return 33;
+    if (!doubleTap.prime(doubleTapIndex)) return 34;
+    if (!doubleTap.level().tiles[doubleTapIndex].primed) return 35;
+    if (doubleTap.prime(doubleTapIndex)) return 36;
+    const QVector<int> path = doubleTap.solution();
+    if (path.isEmpty()) return 43;
+    for (int index : path)
+        if (!doubleTap.activate(index)) return 44;
+    if (!doubleTap.solved()) return 37;
+    bool reopened = false;
+    for (int step = 0; step < path.size() && !reopened; ++step) {
+        if (!doubleTap.undo()) return 45;
+        reopened = !doubleTap.level().tiles[doubleTapIndex].closed;
+    }
+    if (!reopened) return 38;
+    if (!doubleTap.level().tiles[doubleTapIndex].primed) return 39; // undo возвращает взведённое состояние
+    doubleTap.restart();
+    if (doubleTap.level().tiles[doubleTapIndex].primed) return 40; // «Заново» сбрасывает взвод
+    if (PuzzleLogic::label(doubleTap.level().tiles[doubleTapIndex]) != "Двойной\nклик") return 41;
+    if (PuzzleLogic::ruleName(doubleTap.level().tiles[doubleTapIndex]) != "Двойной клик") return 42;
     return 0;
 }

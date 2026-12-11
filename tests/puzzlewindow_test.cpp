@@ -128,8 +128,11 @@ static int runChecks(int argc, char **argv)
         if (!match.hasMatch()) return 5;
         const int index = (match.captured(1).toInt() - 1) * 4 + match.captured(2).toInt() - 1;
         last = index;
-        cells[index]->click();
-        QApplication::processEvents();
+        // «Двойной клик»: первый клик взводит плитку, второй закрывает.
+        for (int press = 0; press < 2 && cells[index]->isEnabled(); ++press) {
+            cells[index]->click();
+            QApplication::processEvents();
+        }
         if (cells[index]->isEnabled() || !cells[index]->isVisible() || !unchanged()) return 3;
     }
     for (auto *button : window.findChildren<QPushButton *>())

@@ -23,6 +23,7 @@ Level makeLevel(const QString &name, const QString &group, const QString &descri
             else if (token == "K") tile.rule = Rule::Key;
             else if (token == "L") tile.rule = Rule::Lock;
             else if (token == "S") tile.rule = Rule::Star;
+            else if (token == "W") tile.rule = Rule::DoubleTap;
             else if (token.startsWith('E')) { tile.rule = Rule::Exact; tile.value = token.mid(1).toInt(); }
             else if (token != ".") { tile.rule = Rule::Number; tile.value = token.toInt(); }
             result.tiles.append(tile);
@@ -54,14 +55,14 @@ const QVector<Level> &taskPool(int difficulty)
                   {"K . L", ". . .", "L . ."})
       },
       {
-        makeLevel("Две жёлтые", "Средний", "«Сначала я» раньше соседей, «Сначала соседи» — после них.",
-                  {"U . . .", ". . . .", ". . . .", ". . D S"}),
+        makeLevel("Две жёлтые", "Средний", "«Сначала я» раньше соседей, «Сначала соседи» — после них. Плитка «Двойной клик» закрывается двумя нажатиями.",
+                  {"U . . .", ". . W .", ". . . .", ". . D S"}),
         makeLevel("Ключ и числа", "Средний", "Ключ перед замком. Числа по порядку. Звезда последняя.",
                   {"K . 1 .", ". L . .", "2 . . .", ". . . S"}),
         makeLevel("Оставь соседей", "Средний", "Оставь розовой ровно указанное число соседей.",
                   {". . . .", ". E2 . .", ". . . .", ". . . S"}),
-        makeLevel("Жёлтая и ключ", "Средний", "Жёлтая открывает соседей. Ключ открывает замок.",
-                  {"U K . .", ". . . .", ". . L .", ". . . S"}),
+        makeLevel("Жёлтая и ключ", "Средний", "Жёлтая открывает соседей. Ключ открывает замок. Двойной клик закрывает «строптивую» плитку.",
+                  {"U K . .", ". . . .", ". . L .", "W . . S"}),
         makeLevel("Числа вокруг жёлтой", "Средний", "Соблюдай порядок чисел и освободи жёлтую от соседей.",
                   {"1 . . .", ". D . 2", ". . . .", "3 . . S"}),
         makeLevel("Жёлтая и два замка", "Средний", "Открой соседей жёлтой, найди ключ и убери оба замка.",
@@ -76,12 +77,12 @@ const QVector<Level> &taskPool(int difficulty)
                   {"K L E2 .", "1 . . 2", ". E1 . L", ". . 3 S"}),
         makeLevel("Точный расчёт", "Сложный", "Четыре розовые плитки делят соседей. Планируй, кого оставить.",
                   {". E1 . .", "E2 . E2 .", ". E1 . .", ". . . S"}),
-        makeLevel("Переплетение", "Сложный", "Все условия вместе. Ключ, порядок, жёлтые и точное число соседей.",
-                  {"U . 1 E2", ". K . L", "2 . E1 .", ". D . S"}),
+        makeLevel("Переплетение", "Сложный", "Все условия вместе. Ключ, порядок, жёлтые, двойной клик и точное число соседей.",
+                  {"U . 1 E2", ". K . L", "2 W E1 .", ". D . S"}),
         makeLevel("Числовой узел", "Сложный", "Соедини порядок чисел, ключ с замком и условия двух розовых плиток.",
                   {"1 K . E1", ". 2 L .", "E2 . 3 .", ". . . S"}),
-        makeLevel("Замки и соседи", "Сложный", "Жёлтая, два замка и три розовые плитки делят поле.",
-                  {"U K . E1", "L . E2 .", ". E3 . L", ". . . S"}),
+        makeLevel("Замки и соседи", "Сложный", "Жёлтая, два замка, двойной клик и три розовые плитки делят поле.",
+                  {"U K . E1", "L . E2 .", "W E3 . L", ". . . S"}),
         makeLevel("Соседи по цепочке", "Сложный", "Закрой четыре числа по порядку, сохраняя соседей трёх розовых плиток.",
                   {"1 . E1 .", ". 2 . E2", "E1 . 3 .", ". . 4 S"})
       }
@@ -232,14 +233,28 @@ bool PuzzleLogic::activate(int index)
 {
     if (!moveError(index).isEmpty()) return false;
     m_level.tiles[index].closed = true;
+    m_level.tiles[index].primed = false;
     m_history.append(index);
+    return true;
+}
+
+bool PuzzleLogic::prime(int index)
+{
+    if (index < 0 || index >= m_level.tiles.size()) return false;
+    if (m_level.tiles[index].closed || m_level.tiles[index].primed) return false;
+    if (m_level.tiles[index].rule != Rule::DoubleTap) return false;
+    if (!moveError(index).isEmpty()) return false;
+    m_level.tiles[index].primed = true;
     return true;
 }
 
 bool PuzzleLogic::undo()
 {
     if (m_history.isEmpty()) return false;
-    m_level.tiles[m_history.takeLast()].closed = false;
+    const int index = m_history.takeLast();
+    m_level.tiles[index].closed = false;
+    if (m_level.tiles[index].rule == Rule::DoubleTap)
+        m_level.tiles[index].primed = true;
     return true;
 }
 
@@ -363,6 +378,7 @@ QString PuzzleLogic::label(const Tile &tile)
     case Rule::Lock: return "Замок";
     case Rule::Exact: return QString("Соседей: %1").arg(tile.value);
     case Rule::Star: return "★\nПоследняя";
+    case Rule::DoubleTap: return "Двойной\nклик";
     default: return "•";
     }
 }
@@ -377,6 +393,7 @@ QString PuzzleLogic::ruleName(const Tile &tile)
     case Rule::Lock: return "Замок";
     case Rule::Exact: return QString("Нужно открытых соседей: %1").arg(tile.value);
     case Rule::Star: return "Последняя звезда";
+    case Rule::DoubleTap: return "Двойной клик";
     default: return "Обычная плитка";
     }
 }

@@ -29,6 +29,7 @@ QString background(const Tile &tile)
     case Rule::Lock: return "#8281ce";
     case Rule::Exact: return "#cf7fba";
     case Rule::Star: return "#dc8c61";
+    case Rule::DoubleTap: return "#4fb8c9";
     default: return "#525c72";
     }
 }
@@ -176,6 +177,7 @@ PuzzleWindow::PuzzleWindow(QWidget *parent, const QString &progressFile)
             "По порядку: закрой все меньшие номера перед большим.\n"
             "Ключ: открывает замки уровня.\n"
             "Розовая: «Нужно» — требуемое число открытых соседей, «Рядом» — сколько их сейчас.\n"
+            "Двойной клик: закрывается вторым нажатием; после первого она взведена и подсвечена.\n"
             "Последняя: звезда закрывается после всех остальных.\n\n"
             "Игра не разрешит ход, после которого решения не останется. Поле при отказе не меняется.\n"
             "На сложном уровне запрещённый ход добавляет 5 секунд штрафа к времени.\n"
@@ -269,7 +271,7 @@ void PuzzleWindow::startLevel(int index)
     QStringList rules;
     QSet<Rule> seen;
     for (const Tile &tile : logic.level().tiles) seen.insert(tile.rule);
-    for (Rule rule : {Rule::MeFirst, Rule::NeighborsFirst, Rule::Number, Rule::Key, Rule::Exact, Rule::Star}) {
+    for (Rule rule : {Rule::MeFirst, Rule::NeighborsFirst, Rule::Number, Rule::Key, Rule::Exact, Rule::Star, Rule::DoubleTap}) {
         if (!seen.contains(rule)) continue;
         switch (rule) {
         case Rule::NeighborsFirst: rules << "«Сначала соседи»: убери всех вокруг"; break;
@@ -278,6 +280,7 @@ void PuzzleWindow::startLevel(int index)
         case Rule::Key: rules << "Ключ: открывает замки"; break;
         case Rule::Exact: rules << "Розовая: «Рядом» должно равняться «Нужно»"; break;
         case Rule::Star: rules << "Звезда: последняя"; break;
+        case Rule::DoubleTap: rules << "Двойной клик: жми дважды"; break;
         default: break;
         }
     }
@@ -361,7 +364,8 @@ void PuzzleWindow::redraw()
     for (int i = 0; i < level.tiles.size(); ++i) {
         const Tile &tile = level.tiles[i];
         auto *button = qobject_cast<QPushButton *>(board->itemAtPosition(i / level.columns, i % level.columns)->widget());
-        button->setText(tile.closed ? QString() : tile.rule == Rule::Exact
+        button->setText(tile.closed ? QString() : tile.primed
+            ? QString::fromUtf8("Ещё\nраз!") : tile.rule == Rule::Exact
             ? QString("Нужно: %1\nРядом: %2").arg(tile.value).arg(logic.openNeighbors(i))
             : PuzzleLogic::label(tile));
         button->setEnabled(!tile.closed);
@@ -371,7 +375,9 @@ void PuzzleWindow::redraw()
         const QString explanation = tile.closed ? "Клетка закрыта" : logic.reason(i);
         button->setToolTip(PuzzleLogic::ruleName(tile) + (explanation.isEmpty() ? QString() : "\n" + explanation));
         const bool adjacent = highlightedTile >= 0 && logic.adjacentTiles(highlightedTile).contains(i);
-        const QString border = highlightedTile == i ? "#ffffff" : adjacent && !tile.closed ? "#67d8e6" : "#536078";
+        const QString border = highlightedTile == i ? "#ffffff"
+            : tile.primed ? "#f1d74a"
+            : adjacent && !tile.closed ? "#67d8e6" : "#536078";
         button->setStyleSheet(tile.closed
             ? "QPushButton { background:#1b2230; border:1px dashed #354055; }"
             : QString("QPushButton { font-size:%4px; font-weight:700; color:%1; background:%2; border:2px solid %3; }"
@@ -395,6 +401,22 @@ void PuzzleWindow::clickTile(int index)
                                                 .arg(kHardLevelPenaltyMs / 1000));
             updateClock();
         } else message->setText(reason);
+        return;
+    }
+    const Tile &target = logic.level().tiles[index];
+    if (!target.closed && target.rule == Rule::DoubleTap && !target.primed) {
+        if (!logic.prime(index)) {
+            const QString primeReason = logic.moveError(index);
+            if (logic.level().group == "Сложный") {
+                penaltyMs += kHardLevelPenaltyMs;
+                message->setText(primeReason + QString(" <b style=\"color:#eac477;\">Штраф: +%1 сек к времени.</b>")
+                                                   .arg(kHardLevelPenaltyMs / 1000));
+                updateClock();
+            } else message->setText(primeReason);
+            return;
+        }
+        message->setText(QString::fromUtf8("Плитка «Двойной клик» взведена — жми ещё раз, чтобы закрыть."));
+        redraw();
         return;
     }
     logic.activate(index);
